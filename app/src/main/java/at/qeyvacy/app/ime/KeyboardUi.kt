@@ -230,12 +230,14 @@ private fun KeyboardBody(s: KbState, svc: QeyvacyKeyboardService) {
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color(0xFF2A2C3C), Color(0xFF1A1B26))), shape)
                 .drawBehind {
-                    drawRect(
+                    // weicher Glanz oben links – mit derselben Rundung wie die Tastatur, damit die Ecke sauber bleibt
+                    drawRoundRect(
                         Brush.radialGradient(
                             listOf(Color.White.copy(alpha = 0.07f), Color.Transparent),
                             center = Offset(size.width * 0.2f, 0f), radius = size.width * 0.7f
                         ),
-                        size = size.copy(height = size.height * 0.5f)
+                        size = size,
+                        cornerRadius = CornerRadius(26.dp.toPx())
                     )
                 }
                 .padding(start = 3.dp, end = 3.dp, top = 6.dp, bottom = 8.dp + s.navBottom.dp),
