@@ -47,6 +47,8 @@ class KbState {
     /** Tastenhöhe in dp (aus Bildschirmgröße und eingestellter Stufe). */
     var keyH by mutableFloatStateOf(45f)
     var fontScale by mutableFloatStateOf(1f)
+    /** Platz unten für die System-Leiste (Pfeil nach unten, Weltkugel) in dp. */
+    var navBottom by mutableFloatStateOf(0f)
     /** Wird bei jedem neuen Eingabefeld hochgezählt (setzt die Tasten zurück). */
     var session by mutableIntStateOf(0)
 

@@ -170,6 +170,30 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         val step = Prefs.kbSize(this).coerceIn(0, SIZE_STEPS.lastIndex)
         state.keyH = base * SIZE_STEPS[step]
         state.fontScale = resources.configuration.fontScale.coerceIn(0.5f, 3f)
+        state.navBottom = navBarBottomPx() / dm.density
+    }
+
+    /**
+     * Bei Gestensteuerung zeichnet Android unten in der Tastatur eine eigene Leiste
+     * (Pfeil zum Schließen, Weltkugel). Dafür unten Platz lassen, damit nichts überlappt.
+     */
+    @Suppress("DiscouragedApi")
+    private fun navBarBottomPx(): Int {
+        val insets = try {
+            window.window?.decorView?.rootWindowInsets
+                ?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
+        } catch (_: Exception) {
+            0
+        }
+        val gesture = try {
+            android.provider.Settings.Secure.getInt(contentResolver, "navigation_mode", 0) == 2
+        } catch (_: Exception) {
+            false
+        }
+        if (!gesture) return insets
+        val id = resources.getIdentifier("navigation_bar_frame_height", "dimen", "android")
+        val frame = if (id != 0) resources.getDimensionPixelSize(id) else (48 * resources.displayMetrics.density).toInt()
+        return maxOf(insets, frame)
     }
 
     private fun configureFor(info: EditorInfo) {

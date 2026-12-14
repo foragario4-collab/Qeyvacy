@@ -184,7 +184,10 @@ class WordDictionary private constructor(
                 }
             }
             read("dict/${lang}_extra.txt", false, 5_000)
-            read("dict/$lang.txt.gz", true, MAX_WORDS)
+            // Beim Bauen entpackt Android .gz-Dateien und nennt sie .txt – beides versuchen
+            val before = w.size
+            read("dict/$lang.txt", false, MAX_WORDS)
+            if (w.size == before) read("dict/$lang.txt.gz", true, MAX_WORDS)
             // Häufigste zuerst (Ergänzungen einsortieren)
             val order = w.indices.sortedByDescending { f[it] }
             val words = Array(order.size) { w[order[it]] }

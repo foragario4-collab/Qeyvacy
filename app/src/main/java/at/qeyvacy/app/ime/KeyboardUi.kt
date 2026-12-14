@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -215,7 +214,7 @@ fun KeyboardUi(s: KbState, svc: QeyvacyKeyboardService) {
     KbMetrics.keyH = s.keyH
     KbMetrics.fontScale = s.fontScale
     // Bei neuer Größe alles neu aufbauen, damit jede Taste die neuen Maße übernimmt
-    key(s.keyH, s.fontScale) { KeyboardBody(s, svc) }
+    key(s.keyH, s.fontScale, s.navBottom) { KeyboardBody(s, svc) }
 }
 
 @Composable
@@ -237,8 +236,7 @@ private fun KeyboardBody(s: KbState, svc: QeyvacyKeyboardService) {
                         size = size.copy(height = size.height * 0.5f)
                     )
                 }
-                .navigationBarsPadding()
-                .padding(start = 3.dp, end = 3.dp, top = 6.dp, bottom = 8.dp),
+                .padding(start = 3.dp, end = 3.dp, top = 6.dp, bottom = 8.dp + s.navBottom.dp),
             verticalArrangement = Arrangement.spacedBy(ROW_GAP)
         ) {
             TopBar(s, svc)
