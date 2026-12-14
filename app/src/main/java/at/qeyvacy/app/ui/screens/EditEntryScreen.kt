@@ -274,7 +274,7 @@ fun EditEntryScreen(
                         size = 16.sp,
                         modifier = Modifier.weight(1f)
                     )
-                    if (draft.hasOtp) GIcon(GlassIcons.Check, Glass.Green, 16.dp)
+                    if (draft.hasOtp) GText("Aktiv", size = 15.sp, color = Glass.Tertiary, maxLines = 1)
                     Chevron()
                 }
                 RowDivider()

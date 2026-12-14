@@ -280,12 +280,28 @@ fun EntryScreen(
                 GlassCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         GText("Verknüpfte Apps", size = 13.sp, color = Glass.Tertiary)
+                        val pm = androidx.compose.ui.platform.LocalContext.current.packageManager
                         item.appIds.forEach { (pkg, sig) ->
-                            GText(
-                                pkg + if (sig.isNullOrBlank()) "  (ohne Signatur)" else "  ✓ Signatur geprüft",
-                                size = 14.sp,
-                                maxLines = 1
-                            )
+                            val label = remember(pkg) {
+                                try {
+                                    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                                } catch (_: Exception) {
+                                    pkg
+                                }
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                GText(label, size = 15.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                                GText(
+                                    if (sig.isNullOrBlank()) "Ohne Signatur" else "Signatur geprüft",
+                                    size = 13.sp,
+                                    color = Glass.Tertiary,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(start = 12.dp)
+                                )
+                            }
                         }
                     }
                 }

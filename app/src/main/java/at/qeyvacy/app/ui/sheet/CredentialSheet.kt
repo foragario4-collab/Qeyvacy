@@ -524,6 +524,5 @@ private fun PickRow(item: EntryItem, subtitle: String, passend: Boolean, onClick
             GText(item.title, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
             GText(item.username.ifBlank { subtitle }, size = 13.sp, color = Glass.Tertiary, maxLines = 1)
         }
-        if (passend) GIcon(GlassIcons.Check, Glass.Green, 16.dp)
     }
 }
