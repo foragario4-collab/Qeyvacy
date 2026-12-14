@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Qeyvacy</string>
+    <string name="credential_provider_subtitle">Passkeys aus deinem Tresor</string>
+    <string name="autofill_locked">Qeyvacy – mit Fingerabdruck ausfüllen</string>
+</resources>

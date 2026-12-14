@@ -1,0 +1,87 @@
+name: Qeyvacy APK bauen
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Code holen
+        uses: actions/checkout@v4
+
+      - name: Java 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK einrichten
+        uses: android-actions/setup-android@v3
+
+      - name: SDK-Pakete installieren (Plattform 36, NDK, CMake)
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Gradle einrichten
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Signatur-Schlüssel aus den Secrets laden
+        env:
+          KEYSTORE_BASE64: ${{ secrets.QEYVACY_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/qeyvacy.jks"
+            echo "QEYVACY_KEYSTORE=$RUNNER_TEMP/qeyvacy.jks" >> "$GITHUB_ENV"
+            echo "SIGNED=true" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Keine Signatur-Secrets gefunden – es wird nur eine UNSIGNIERTE Test-APK gebaut (nicht installierbar, kein Release)."
+            echo "SIGNED=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: APK bauen
+        env:
+          QEYVACY_KEYSTORE_PASSWORD: ${{ secrets.QEYVACY_KEYSTORE_PASSWORD }}
+          QEYVACY_KEY_ALIAS: ${{ secrets.QEYVACY_KEY_ALIAS }}
+          QEYVACY_KEY_PASSWORD: ${{ secrets.QEYVACY_KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleRelease
+
+      - name: APK umbenennen und Signatur prüfen
+        run: |
+          mkdir -p out
+          if [ "$SIGNED" = "true" ]; then
+            cp app/build/outputs/apk/release/app-release.apk out/Qeyvacy.apk
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs out/Qeyvacy.apk
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk out/Qeyvacy-unsigniert.apk
+          fi
+          ls -la out
+
+      - name: APK als Build-Ergebnis hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Qeyvacy
+          path: out/*.apk
+          if-no-files-found: error
+
+      - name: Release zum Herunterladen veröffentlichen
+        if: env.SIGNED == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Qeyvacy 1.0.${{ github.run_number }}
+          body: |
+            Neue Version von Qeyvacy.
+            Herunterladen: Qeyvacy.apk unten antippen und installieren – deine Daten bleiben erhalten.
+          files: out/Qeyvacy.apk
+          make_latest: true

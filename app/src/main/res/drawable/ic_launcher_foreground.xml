@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Glas-Kachel -->
+    <path
+        android:fillColor="#2EFFFFFF"
+        android:strokeColor="#59FFFFFF"
+        android:strokeWidth="0.8"
+        android:pathData="M42,30L66,30A12,12 0,0 1,78 42L78,66A12,12 0,0 1,66 78L42,78A12,12 0,0 1,30 66L30,42A12,12 0,0 1,42 30Z" />
+    <!-- Schlüssel (aus dem Entwurf) -->
+    <group
+        android:translateX="36"
+        android:translateY="36"
+        android:scaleX="1.5"
+        android:scaleY="1.5">
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M8,8A4,4 0,1 0,8 16A4,4 0,1 0,8 8Z" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M12,12h9M18,12v3M21,12v2" />
+    </group>
+</vector>

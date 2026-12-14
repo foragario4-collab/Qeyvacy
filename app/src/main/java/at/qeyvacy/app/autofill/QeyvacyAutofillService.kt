@@ -1,0 +1,93 @@
+/*
+ * Qeyvacy – Passwort-Manager für GrapheneOS
+ * GPL v3 – siehe LICENSE
+ *
+ * Autofill nach dem Vorbild von KeePassDX (Formularerkennung: StructureParser aus KeePassDX).
+ * Es wird nie etwas ohne Fingerabdruck ausgefüllt: das System bekommt nur einen
+ * gesperrten Vorschlag, die Daten liefert erst AutofillActivity nach der Bestätigung.
+ */
+package at.qeyvacy.app.autofill
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.CancellationSignal
+import android.service.autofill.AutofillService
+import android.service.autofill.Dataset
+import android.service.autofill.FillCallback
+import android.service.autofill.FillRequest
+import android.service.autofill.FillResponse
+import android.service.autofill.Presentations
+import android.service.autofill.SaveCallback
+import android.service.autofill.SaveRequest
+import android.widget.RemoteViews
+import at.qeyvacy.app.R
+import at.qeyvacy.app.core.Vault
+import java.util.concurrent.atomic.AtomicInteger
+
+class QeyvacyAutofillService : AutofillService() {
+
+    override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
+        try {
+            val context = request.fillContexts.lastOrNull()
+            if (context == null) {
+                callback.onSuccess(null)
+                return
+            }
+            val structure = context.structure
+            val callerPackage = structure.activityComponent?.packageName
+            if (callerPackage == null || callerPackage == packageName) {
+                callback.onSuccess(null)
+                return
+            }
+            val parsed = StructureParser(structure).parseOrNull()
+            val usernameId = parsed?.usernameId
+            val passwordId = parsed?.passwordId
+            if (parsed == null || (usernameId == null && passwordId == null)) {
+                callback.onSuccess(null)
+                return
+            }
+
+            val intent = Intent(this, AutofillActivity::class.java).apply {
+                putExtra(AutofillActivity.EXTRA_PACKAGE, callerPackage)
+                putExtra(AutofillActivity.EXTRA_WEB_DOMAIN, parsed.webDomain)
+                putExtra(AutofillActivity.EXTRA_WEB_SCHEME, parsed.webScheme)
+                usernameId?.let { putExtra(AutofillActivity.EXTRA_USERNAME_ID, it) }
+                passwordId?.let { putExtra(AutofillActivity.EXTRA_PASSWORD_ID, it) }
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                requestCodes.incrementAndGet(),
+                intent,
+                PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE
+            )
+
+            val label = if (Vault.isUnlocked) "Qeyvacy – Konto wählen" else getString(R.string.autofill_locked)
+            val views = RemoteViews(packageName, R.layout.autofill_item).apply {
+                setTextViewText(R.id.autofill_text, label)
+            }
+            val presentations = Presentations.Builder()
+                .setMenuPresentation(views)
+                .setDialogPresentation(views)
+                .build()
+
+            val dataset = Dataset.Builder(presentations).apply {
+                usernameId?.let { setField(it, null) }
+                passwordId?.let { setField(it, null) }
+                setAuthentication(pendingIntent.intentSender)
+            }.build()
+
+            callback.onSuccess(FillResponse.Builder().addDataset(dataset).build())
+        } catch (e: Exception) {
+            callback.onSuccess(null)
+        }
+    }
+
+    override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
+        // Speichern neuer Zugangsdaten erfolgt in der App selbst
+        callback.onSuccess()
+    }
+
+    companion object {
+        private val requestCodes = AtomicInteger((System.currentTimeMillis() % 100000).toInt())
+    }
+}
