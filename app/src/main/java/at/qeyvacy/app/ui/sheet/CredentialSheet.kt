@@ -382,23 +382,25 @@ fun CredentialSheet(
                             }
                         }
                     } else {
+                        // Der Fingerabdruck-Dialog kommt vom System – hier nur ein schlichter Knopf zum Ausfüllen
                         Box(
                             Modifier
                                 .padding(top = 4.dp)
-                                .size(76.dp)
-                                .clip(CircleShape)
-                                .background(Glass.Blue.copy(alpha = 0.22f), CircleShape)
-                                .border(1.dp, Color(0x33FFFFFF), CircleShape)
-                                .glassClick("Mit Fingerabdruck bestätigen", enabled = phase != Phase.BUSY) { authorize() },
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Glass.Blue, RoundedCornerShape(14.dp))
+                                .glassClick("Ausfüllen", enabled = phase != Phase.BUSY) { authorize() },
                             contentAlignment = Alignment.Center
                         ) {
-                            GIcon(GlassIcons.Fingerprint, Glass.BlueLight, 40.dp)
+                            GText(
+                                if (phase == Phase.BUSY) "Einen Moment …" else if (unlocked) "Ausfüllen" else "Entsperren",
+                                size = 17.sp,
+                                weight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
                         }
-                        GText(
-                            if (phase == Phase.BUSY) "Einen Moment …" else "Fingerabdruck auflegen",
-                            size = 14.sp,
-                            color = Color(0xB3EBEBF5)
-                        )
                     }
 
                     if (allowOtherAccounts || list.size > 1) {

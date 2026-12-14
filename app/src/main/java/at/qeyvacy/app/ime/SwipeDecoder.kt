@@ -91,7 +91,7 @@ object SwipeDecoder {
             if (prev == null || cost < prev) scored[word] = cost
         }
 
-        dict?.forEachSwipeCandidate(start.toSet(), 2, 22, 9_000) { word, key, freq -> consider(word, key, freq) }
+        dict?.forEachSwipeCandidate(start.toSet(), 2, 22, Int.MAX_VALUE) { word, key, freq -> consider(word, key, freq) }
         for (w in userWords) {
             val k = w.lowercase()
             if (k.isNotEmpty() && k[0] in start) consider(w, k, 200)

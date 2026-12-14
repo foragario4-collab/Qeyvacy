@@ -58,6 +58,7 @@ fun LicenseScreen(onBack: () -> Unit) {
                     "AndroidX, Jetpack Compose, CameraX" to "Apache 2.0",
                     "ZXing (QR-Erkennung)" to "Apache 2.0",
                     "Tastatur-Wörterbücher (AOSP, über OpenBoard)" to "Apache 2.0",
+                    "Worthäufigkeiten (FrequencyWords, Hermit Dave)" to "CC BY-SA 4.0",
                     "Schrift Inter" to "SIL Open Font License 1.1"
                 ).forEach { (name, lic) ->
                     RowDivider()

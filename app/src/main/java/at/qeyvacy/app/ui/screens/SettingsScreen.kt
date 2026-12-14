@@ -91,6 +91,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     var kbAuto by remember { mutableStateOf(Prefs.kbBool(context, "autocorrect")) }
     var kbSwipe by remember { mutableStateOf(Prefs.kbBool(context, "swipe")) }
     var kbLearn by remember { mutableStateOf(Prefs.kbBool(context, "learn")) }
+    var kbNumRow by remember { mutableStateOf(Prefs.kbBool(context, "numrow", false)) }
     var confirmClearWords by remember { mutableStateOf(false) }
     var kbSize by remember { mutableStateOf(Prefs.kbSize(context)) }
     var minutes by remember { mutableIntStateOf(Prefs.autoLockMinutes(context)) }
@@ -289,6 +290,11 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                         kbSize++
                         Prefs.setKbSize(context, kbSize)
                     }
+                }
+                RowDivider()
+                SwitchRow("Zahlenreihe oben", "1", Glass.Graphite, kbNumRow) {
+                    kbNumRow = !kbNumRow
+                    Prefs.setKbBool(context, "numrow", kbNumRow)
                 }
                 RowDivider()
                 SwitchRow("Wortvorschläge", "W", Glass.Blue, kbSuggest) {

@@ -40,7 +40,7 @@ Internet wird nur dabei benutzt, nie im Hintergrund. Alternativ kann man das Rep
 ## Tastatur einschalten
 
 Einstellungen → Tastatur → „Qeyvacy-Tastatur einschalten“, dort Qeyvacy-Tastatur aktivieren und dann als Tastatur wählen
-(Globus-Taste lange drücken wechselt zwischen Tastaturen). Wörterbücher: AOSP LatinIME (Apache 2.0), übernommen aus OpenBoard.
+(Globus-Taste lange drücken wechselt zwischen Tastaturen). Wörterbücher: AOSP LatinIME (Apache 2.0), übernommen aus OpenBoard; Worthäufigkeiten aus FrequencyWords von Hermit Dave (CC BY-SA 4.0, OpenSubtitles 2018).
 
 ## APK bauen (GitHub)
 

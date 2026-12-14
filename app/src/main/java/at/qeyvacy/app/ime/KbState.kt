@@ -30,7 +30,7 @@ data class BarWord(val text: String, val auto: Boolean = false, val literal: Boo
 
 /** Alles, was die Oberfläche der Tastatur anzeigt. */
 class KbState {
-    /** 0 Buchstaben, 1 Ziffern, 2 Zeichen, 3 Emoji */
+    /** 0 Buchstaben, 1 Ziffern, 2 Zeichen, 3 Emoji, 4 Zwischenablage */
     var mode by mutableIntStateOf(0)
     /** 0 aus, 1 einmal, 2 Feststelltaste */
     var shift by mutableIntStateOf(0)
@@ -43,6 +43,9 @@ class KbState {
     var credential by mutableStateOf<PickedCredential?>(null)
     var showCredential by mutableStateOf(false)
     var swipeEnabled by mutableStateOf(true)
+    var numberRow by mutableStateOf(false)
+    var clipsRecent by mutableStateOf<List<Clip>>(emptyList())
+    var clipsPinned by mutableStateOf<List<Clip>>(emptyList())
     /** Leertaste gehalten: Tastatur ist ein Trackpad für den Cursor. */
     var trackpad by mutableStateOf(false)
     var languages by mutableStateOf(listOf("de", "en"))

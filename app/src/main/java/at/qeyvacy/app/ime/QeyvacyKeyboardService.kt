@@ -83,6 +83,12 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         savedState.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         UserWords.load(this)
+        ClipStore.load(this)
+        try {
+            getSystemService(android.content.ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
+        } catch (_: Exception) {
+        }
+        refreshClips()
         state.lang = Prefs.kbLang(this)
         loadDictionary(state.lang)
     }
@@ -126,10 +132,14 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         val loc = IntArray(2)
         area.getLocationInWindow(loc)
         val t = loc[1].coerceAtLeast(0) + overhangPx
-        outInsets.contentTopInsets = t
-        outInsets.visibleTopInsets = t
+        val r = (CORNER_DP * resources.displayMetrics.density).toInt()
+        // Die App reicht bis unter die runden Ecken – dort sieht man, was wirklich darunter ist
+        outInsets.contentTopInsets = t + r
+        outInsets.visibleTopInsets = t + r
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
-        outInsets.touchableRegion.set(0, t, view.width, view.height)
+        // Berührungen in den Ecken gehen an die App
+        outInsets.touchableRegion.set(0, t + r, view.width, view.height)
+        outInsets.touchableRegion.op(r, t, view.width - r, t + r, android.graphics.Region.Op.UNION)
     }
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
@@ -147,6 +157,8 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         updateMetrics()
+        state.numberRow = Prefs.kbBool(this, "numrow", false)
+        refreshClips()
         configureFor(info)
         state.session++
         state.mode = 0
@@ -164,6 +176,10 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onDestroy() {
+        try {
+            getSystemService(android.content.ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
+        } catch (_: Exception) {
+        }
         UserWords.save()
         clearCredential()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -237,6 +253,11 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
                 else -> FieldKind.TEXT
             }
             else -> FieldKind.TEXT
+        }
+        // Felder, die wie Passwortfelder beschriftet sind, aber nicht so gemeldet werden
+        if (state.kind == FieldKind.TEXT) {
+            val hint = info.hintText?.toString()?.lowercase().orEmpty()
+            if (PASSWORD_HINT.containsMatchIn(hint)) state.kind = FieldKind.PASSWORD
         }
         val noSuggest = (type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
         val privateField = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
@@ -715,6 +736,49 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     // ------------------------------------------------------------------
+    // Zwischenablage
+    // ------------------------------------------------------------------
+
+    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener {
+        try {
+            val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return@OnPrimaryClipChangedListener
+            val clip = cm.primaryClip ?: return@OnPrimaryClipChangedListener
+            val desc = clip.description
+            // Vertrauliches (z. B. kopierte Passwörter) nie übernehmen
+            if (desc?.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true) return@OnPrimaryClipChangedListener
+            if (desc?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return@OnPrimaryClipChangedListener
+            if (clip.itemCount == 0) return@OnPrimaryClipChangedListener
+            val text = clip.getItemAt(0).coerceToText(this)?.toString() ?: return@OnPrimaryClipChangedListener
+            ClipStore.add(text)
+            refreshClips()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun refreshClips() {
+        state.clipsRecent = ClipStore.recent()
+        state.clipsPinned = ClipStore.pinned()
+    }
+
+    fun pasteClip(c: Clip) {
+        commitComposing(autocorrect = false, trailing = "")
+        lastCorrection = null
+        currentInputConnection?.commitText(c.text, 1)
+        updateShift()
+        refreshSuggestions()
+    }
+
+    fun togglePin(c: Clip) {
+        if (state.clipsPinned.any { it.text == c.text }) ClipStore.unpin(c) else ClipStore.pin(c)
+        refreshClips()
+    }
+
+    fun deleteClip(c: Clip) {
+        ClipStore.delete(c)
+        refreshClips()
+    }
+
+    // ------------------------------------------------------------------
     // Passwort-Leiste
     // ------------------------------------------------------------------
 
@@ -779,16 +843,20 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
         return try {
-            val d = resources.displayMetrics.density
-            val style = InlineStyle.build(this)
-            val spec = InlinePresentationSpec.Builder(
-                Size((90 * d).toInt(), (40 * d).toInt()),
-                Size((resources.displayMetrics.widthPixels - 70 * d).toInt(), (40 * d).toInt())
-            ).setStyle(style).build()
+            val chip = inlineChipSize()
+            val style = InlineStyle.build(this, chip.width, chip.height)
+            val spec = InlinePresentationSpec.Builder(chip, chip).setStyle(style).build()
             InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(3).build()
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Feste Größe der Konto-Vorschläge: mittig in der Leiste, mit Platz für die Knöpfe links und rechts. */
+    private fun inlineChipSize(): Size {
+        val d = resources.displayMetrics.density
+        val w = (resources.displayMetrics.widthPixels - 2 * 56 * d).coerceAtMost(280 * d)
+        return Size(w.toInt(), (38 * d).toInt())
     }
 
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
@@ -797,13 +865,12 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             state.inline = emptyList()
             return true
         }
-        val d = resources.displayMetrics.density
+        val chip = inlineChipSize()
         val views = arrayOfNulls<View>(suggestions.size)
         var pending = suggestions.size
         suggestions.forEachIndexed { i, s ->
             try {
-                val size = Size(ViewGroupLayout.WRAP, (40 * d).toInt())
-                s.inflate(this, size, mainExecutor) { v ->
+                s.inflate(this, chip, mainExecutor) { v ->
                     views[i] = v
                     pending--
                     if (pending == 0) state.inline = views.filterNotNull()
@@ -818,14 +885,12 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     companion object {
         const val OVERHANG_DP = 28
+        const val CORNER_DP = 22
+        private val PASSWORD_HINT = Regex("\\b(passwort|password|kennwort|pin|passcode|geheimzahl)\\b")
         val SIZE_STEPS = floatArrayOf(0.84f, 0.92f, 1.0f, 1.08f, 1.16f)
         val SIZE_NAMES = listOf("Sehr klein", "Klein", "Normal", "Groß", "Sehr groß")
         private const val CREDENTIAL_TTL_MS = 120_000L
     }
-}
-
-private object ViewGroupLayout {
-    const val WRAP = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 }
 
 /** Verbindung zwischen Kontoauswahl und Tastatur (nur im Speicher). */

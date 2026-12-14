@@ -12,6 +12,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -24,12 +25,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -96,9 +99,8 @@ internal object KbMetrics {
 private val KEY_H: Dp get() = KbMetrics.keyH.dp
 private val NUM_H: Dp get() = (KbMetrics.keyH * 1.16f).dp
 private val KEY_GAP = 5.dp
+private val CORNER = QeyvacyKeyboardService.CORNER_DP.dp
 private val ROW_GAP: Dp get() = (KbMetrics.keyH * 0.245f).dp
-/** Breite des Knopfs rechts in der Leiste (inkl. Abstand). */
-private val BAR_SIDE = 46.dp
 private val BAR_H: Dp get() = (KbMetrics.keyH * 0.98f).dp
 private val KEY_RADIUS = 9.dp
 private val SEND_BLUE = Color(0xFF0A84FF)
@@ -165,7 +167,8 @@ private object KbIcons {
             fill = SolidColor(Color.White),
         ).build()
 
-    val backspace = stroke("backspace", "M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1H9l-6 -7z M12 9l6 6 M18 9l-6 6", 1.8f)
+    // Das X sitzt genau in der Mitte (bei 12), die Spitze zeigt nach links
+    val backspace = stroke("backspace", "M5.5 5h11.5a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2H5.5l-4.5 -7z M9.6 9.6l4.8 4.8 M14.4 9.6l-4.8 4.8", 1.8f)
     val shift = stroke("shift", "M12 4l8 8h-4v7H8v-7H4z")
     val shiftOn = filled("shiftOn", "M12 3.2l8.8 8.8h-4.3v7.5h-9v-7.5H3.2z")
     val emoji = stroke("emoji", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18z M8.5 14a4 4 0 0 0 7 0 M9 9.5h.01 M15 9.5h.01")
@@ -174,6 +177,10 @@ private object KbIcons {
     val close = stroke("close", "M7 7l10 10 M17 7l-10 10")
     val user = stroke("user", "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0 -8z M5 20c1.2 -3.4 3.8 -5 7 -5s5.8 1.6 7 5")
     val lock = stroke("lock", "M7 11h10a3 3 0 0 1 3 3v4a3 3 0 0 1 -3 3H7a3 3 0 0 1 -3 -3v-4a3 3 0 0 1 3 -3z M8 11V7a4 4 0 0 1 8 0v4")
+    val clipboard = stroke("clipboard", "M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1 -1z M8 5H7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2V7a2 2 0 0 0 -2 -2h-1 M9 12h6 M9 16h4", 1.8f)
+    val pin = stroke("pin", "M9 4h6l-1 5l3 3v1H7v-1l3 -3z M12 13v7", 1.8f)
+    val pinned = filled("pinned", "M9 3.5h6l-1 5.2l3 3V13H7v-1.3l3 -3z M11.2 13h1.6v7.2h-1.6z")
+    val trash = stroke("trash", "M5 7h14 M10 7V5h4v2 M7 7l1 12h8l1 -12", 1.8f)
     val timer = stroke("timer", "M12 6a7 7 0 1 0 0 14a7 7 0 1 0 0 -14z M12 9v4l2 2 M10 3h4")
 }
 
@@ -227,15 +234,19 @@ private fun KeyboardBody(s: KbState, svc: QeyvacyKeyboardService) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color(0xFF2A2C3C), Color(0xFF1A1B26))))
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xFF2A2C3C), Color(0xFF1A1B26))),
+                    RoundedCornerShape(topStart = CORNER, topEnd = CORNER)
+                )
                 .drawBehind {
-                    // weicher Glanz oben links (Tastatur oben gerade, ohne runde Ecken – keine Lücken zur App)
-                    drawRect(
+                    // weicher Glanz oben links, mit derselben Rundung (in den Ecken sieht man die App darunter)
+                    drawRoundRect(
                         Brush.radialGradient(
                             listOf(Color.White.copy(alpha = 0.07f), Color.Transparent),
                             center = Offset(size.width * 0.2f, 0f), radius = size.width * 0.7f
                         ),
-                        size = size
+                        size = size,
+                        cornerRadius = CornerRadius(CORNER.toPx())
                     )
                 }
                 .padding(start = 3.dp, end = 3.dp, top = 6.dp, bottom = 8.dp + s.navBottom.dp),
@@ -252,31 +263,37 @@ private fun KeyboardBody(s: KbState, svc: QeyvacyKeyboardService) {
 @Composable
 private fun TopBar(s: KbState, svc: QeyvacyKeyboardService) {
     val cred = s.credential
+    // 0 = Konto gewählt, 1 = Konto-Vorschlag vom Autofill, 2 = Wortvorschläge, 3 = leer
+    val barMode = when {
+        s.showCredential && cred != null -> 0
+        s.inline.isNotEmpty() -> 1
+        s.words.isNotEmpty() -> 2
+        else -> 3
+    }
     Row(
         Modifier.fillMaxWidth().height(BAR_H).padding(horizontal = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        when {
-            s.showCredential && cred != null -> {
-                // Gleich breiter Platz links wie der Knopf rechts → Inhalt genau in der Mitte
-                Spacer(Modifier.width(BAR_SIDE))
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (cred.username.isNotEmpty()) BarChip(KbIcons.user, cred.username) { svc.insertUsername() }
-                        BarChip(KbIcons.lock, "Passwort") { svc.insertPassword() }
-                        if (cred.hasOtp) BarChip(KbIcons.timer, "2FA-Code") { svc.insertOtp() }
+        // Links: Zwischenablage – rechts: Schlüssel. Gleich breit, dadurch steht die Mitte genau in der Mitte.
+        BarIcon(KbIcons.clipboard, "Zwischenablage", active = s.mode == 4, start = false) {
+            s.mode = if (s.mode == 4) 0 else 4
+        }
+        Crossfade(targetState = barMode, modifier = Modifier.weight(1f).fillMaxHeight(), label = "leiste") { m ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                when (m) {
+                    0 -> {
+                        val c = s.credential
+                        if (c != null) Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (c.username.isNotEmpty()) BarChip(KbIcons.user, c.username) { svc.insertUsername() }
+                            BarChip(KbIcons.lock, "Passwort") { svc.insertPassword() }
+                            if (c.hasOtp) BarChip(KbIcons.timer, "2FA-Code") { svc.insertOtp() }
+                        }
                     }
-                }
-                BarIcon(KbIcons.close, "Konto schließen") { svc.clearCredential() }
-            }
-            s.inline.isNotEmpty() -> {
-                Spacer(Modifier.width(BAR_SIDE))
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Row(
+                    1 -> Row(
                         Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -285,36 +302,28 @@ private fun TopBar(s: KbState, svc: QeyvacyKeyboardService) {
                             AndroidView(factory = { v.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } })
                         }
                     }
-                }
-                BarIcon(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
-            }
-            s.words.isNotEmpty() -> {
-                Spacer(Modifier.width(BAR_SIDE))
-                Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    val list = s.words
-                    // Mittlere Position = wichtigster Vorschlag (wie am iPhone)
-                    val cells = when (list.size) {
-                        1 -> listOf(null, list[0], null)
-                        2 -> listOf(list[0], list[1], null)
-                        else -> listOf(list[0], list[1], list[2])
+                    2 -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        val list = s.words
+                        // Mittlere Position = wichtigster Vorschlag (wie am iPhone)
+                        val cells = when (list.size) {
+                            0 -> listOf(null, null, null)
+                            1 -> listOf(null, list[0], null)
+                            2 -> listOf(list[0], list[1], null)
+                            else -> listOf(list[0], list[1], list[2])
+                        }
+                        cells.forEachIndexed { i, w ->
+                            if (i > 0) Box(Modifier.width(1.dp).height(22.dp).background(Color.White.copy(alpha = 0.12f)))
+                            WordCell(w, Modifier.weight(1f)) { if (w != null) svc.pick(w) }
+                        }
                     }
-                    cells.forEachIndexed { i, w ->
-                        if (i > 0) Box(Modifier.width(1.dp).height(22.dp).background(Color.White.copy(alpha = 0.12f)))
-                        WordCell(w, Modifier.weight(1f)) { if (w != null) svc.pick(w) }
+                    else -> if (s.kind == FieldKind.PASSWORD || s.kind == FieldKind.EMAIL) {
+                        BarChip(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
                     }
-                }
-                BarIcon(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
-            }
-            else -> {
-                Spacer(Modifier.weight(1f))
-                if (s.kind == FieldKind.PASSWORD || s.kind == FieldKind.EMAIL) {
-                    BarChip(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
-                    Spacer(Modifier.weight(1f))
-                } else {
-                    BarIcon(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
                 }
             }
         }
+        if (barMode == 0) BarIcon(KbIcons.close, "Konto schließen") { svc.clearCredential() }
+        else BarIcon(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
     }
 }
 
@@ -375,17 +384,17 @@ private fun BarChip(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun BarIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun BarIcon(icon: ImageVector, label: String, active: Boolean = false, start: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     PressArea(
         Modifier
-            .padding(start = 6.dp)
+            .padding(start = if (start) 6.dp else 0.dp, end = if (start) 0.dp else 6.dp)
             .size(40.dp)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.08f), shape),
+            .background(if (active) ACCENT.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.08f), shape),
         onClick
     ) {
-        Icon(icon, label, tint = ACCENT, modifier = Modifier.size(21.dp))
+        Icon(icon, label, tint = if (active) Color.White else ACCENT, modifier = Modifier.size(21.dp))
     }
 }
 
@@ -434,8 +443,12 @@ private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
     fun type(str: String) = svc.type(str)
     val maxCols = rows.maxOf { it.length }
 
-    when (s.mode) {
+    // Sanfter Übergang beim Wechsel Buchstaben / Ziffern / Emoji / Zwischenablage
+    Crossfade(targetState = s.mode, modifier = Modifier.fillMaxWidth(), label = "modus") { mode ->
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+    when (mode) {
         0 -> {
+            if (s.numberRow) KeyRow { "1234567890".forEach { c -> CharKey(c, false, Modifier.weight(1f), s, null, ::type) } }
             // Buchstabenbereich mit Wisch-Erkennung
             Column(
                 Modifier
@@ -543,6 +556,7 @@ private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
                 DeleteKey(Modifier.weight(1.45f)) { svc.backspace() }
             }
         }
+        4 -> ClipboardPanel(s, svc)
         else -> {
             EMOJIS.chunked(8).take(3).forEach { row ->
                 KeyRow { row.forEach { e -> EmojiKey(e, Modifier.weight(1f)) { svc.type(e) } } }
@@ -552,6 +566,8 @@ private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
                 DeleteKey(Modifier.weight(1.4f)) { svc.backspace() }
             }
         }
+    }
+    }
     }
     // Unterste Reihe
     KeyRow {
@@ -587,29 +603,129 @@ private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
     }
 }
 
+// ───────────────────────── Zwischenablage ─────────────────────────
+
+@Composable
+private fun ClipboardPanel(s: KbState, svc: QeyvacyKeyboardService) {
+    var tab by remember { mutableIntStateOf(0) }
+    val rows = 3 + (if (s.numberRow) 1 else 0)
+    val h = KEY_H * rows + ROW_GAP * (rows - 1)
+    val items = if (tab == 0) s.clipsRecent else s.clipsPinned
+    LaunchedEffect(Unit) { svc.refreshClips() }
+    Column(Modifier.fillMaxWidth().height(h).padding(horizontal = 4.dp)) {
+        // Umschalter wie am iPhone (Segment)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                .padding(3.dp)
+        ) {
+            listOf("Zuletzt kopiert", "Angeheftet").forEachIndexed { i, label ->
+                val sel = tab == i
+                PressArea(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (sel) Color.White.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(8.dp)),
+                    { tab = i }
+                ) {
+                    Text(label, style = TextStyle(fontSize = ts(14f), fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, color = Color.White), maxLines = 1)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (items.isEmpty()) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text(
+                    if (tab == 0) "Kopierter Text erscheint hier und wird nach einer Stunde gelöscht."
+                    else "Angeheftete Einträge bleiben, bis du sie löschst.",
+                    style = TextStyle(fontSize = ts(14f), color = Color.White.copy(alpha = 0.55f), textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                )
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items.forEach { c -> ClipRow(c, pinned = s.clipsPinned.any { it.text == c.text }, svc) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClipRow(c: Clip, pinned: Boolean, svc: QeyvacyKeyboardService) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.10f), shape),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PressArea(Modifier.weight(1f).fillMaxHeight(), { svc.pasteClip(c) }) {
+            Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+                Text(
+                    c.text.replace('\n', ' '),
+                    style = TextStyle(fontSize = ts(15f), color = Color.White),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        PressArea(Modifier.size(46.dp), { svc.togglePin(c) }) {
+            Icon(if (pinned) KbIcons.pinned else KbIcons.pin, if (pinned) "Lösen" else "Anheften", tint = if (pinned) ACCENT else Color.White.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+        }
+        PressArea(Modifier.size(46.dp), { svc.deleteClip(c) }) {
+            Icon(KbIcons.trash, "Löschen", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
 // ───────────────────────── Ziffernblock ─────────────────────────
 
 @Composable
 private fun NumberPad(s: KbState, svc: QeyvacyKeyboardService) {
+    val phone = s.kind == FieldKind.PHONE
     val letters = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ")
+    val fnText = TextStyle(fontSize = ts(22f), color = Color.White)
+    // Ziffernblock wie am Handy, rechts die Zusatztasten (Minus/Plus, Leerzeichen, Löschen, Fertig)
     for (r in 0 until 3) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             for (c in 1..3) {
                 val d = r * 3 + c
                 NumKey(d.toString(), letters[d - 1], Modifier.weight(1f)) { svc.type(d.toString()) }
             }
+            when (r) {
+                0 -> PressKey(Modifier.weight(0.8f), height = NUM_H, kind = 1, onTap = { svc.type(if (phone) "+" else "-") }) {
+                    Text(if (phone) "+" else "−", style = fnText, maxLines = 1)
+                }
+                1 -> PressKey(Modifier.weight(0.8f), height = NUM_H, kind = 1, sound = AudioManager.FX_KEYPRESS_SPACEBAR, onTap = { svc.type(" ") }) {
+                    Text("␣", style = fnText, maxLines = 1)
+                }
+                else -> DeleteKey(Modifier.weight(0.8f), height = NUM_H) { svc.backspace() }
+            }
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        if (s.kind == FieldKind.PHONE) {
-            NumKey("+", "", Modifier.weight(1f)) { svc.type("+") }
-        } else {
-            PressKey(Modifier.weight(1f), height = NUM_H, kind = 2, sound = AudioManager.FX_KEYPRESS_RETURN, onTap = { svc.action() }) {
-                Text(s.actionLabel.takeIf { it != "Eingabe" } ?: "OK", style = TextStyle(fontSize = ts(17f), fontWeight = FontWeight.SemiBold, color = Color.White), maxLines = 1)
-            }
-        }
+        val left = if (phone) "*" else ","
+        val right = if (phone) "#" else "."
+        PressKey(Modifier.weight(1f), height = NUM_H, kind = 1, onTap = { svc.type(left) }) { Text(left, style = fnText, maxLines = 1) }
         NumKey("0", "", Modifier.weight(1f)) { svc.type("0") }
-        DeleteKey(Modifier.weight(1f), height = NUM_H) { svc.backspace() }
+        PressKey(Modifier.weight(1f), height = NUM_H, kind = 1, onTap = { svc.type(right) }) { Text(right, style = fnText, maxLines = 1) }
+        PressKey(Modifier.weight(0.8f), height = NUM_H, kind = 2, sound = AudioManager.FX_KEYPRESS_RETURN, onTap = { svc.action() }) {
+            Text(
+                s.actionLabel.takeIf { it != "Eingabe" } ?: "OK",
+                style = TextStyle(fontSize = ts(16f), fontWeight = FontWeight.SemiBold, color = Color.White),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

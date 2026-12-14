@@ -14,15 +14,30 @@ import androidx.autofill.inline.common.ImageViewStyle
 import androidx.autofill.inline.common.TextViewStyle
 import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
-import at.qeyvacy.app.R
 
 /** Aussehen der Konto-Vorschläge, die das Autofill in der Tastaturleiste zeigt. */
 object InlineStyle {
-    fun build(context: Context): Bundle {
+    /**
+     * [w]/[h] = genaue Größe des Vorschlags in Pixeln. Der Hintergrund wird genau in dieser Größe
+     * gezeichnet (runde Ecken, nichts verzerrt oder abgeschnitten).
+     */
+    fun build(context: Context, w: Int, h: Int): Bundle {
         val d = context.resources.displayMetrics.density
         fun px(v: Float) = (v * d).toInt()
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(bmp)
+        val r = h / 2.7f
+        val inset = d * 0.5f
+        val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(56, 76, 157, 255) }
+        val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = d
+            color = Color.argb(96, 76, 157, 255)
+        }
+        cv.drawRoundRect(inset, inset, w - inset, h - inset, r, r, fill)
+        cv.drawRoundRect(inset, inset, w - inset, h - inset, r, r, stroke)
         val chip = ViewStyle.Builder()
-            .setBackground(Icon.createWithResource(context, R.drawable.kb_inline_chip))
+            .setBackground(Icon.createWithBitmap(bmp))
             .setPadding(px(12f), 0, px(14f), 0)
             .build()
         val title = TextViewStyle.Builder()

@@ -75,7 +75,9 @@ class WordDictionary private constructor(
         val t = lower(typed)
         if (t.isEmpty()) return emptyList()
         val out = HashMap<String, Candidate>()
+        val typedCaps = typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() }
         fun add(c: Candidate) {
+            if (!typedCaps && isAllCaps(c.word)) return
             val prev = out[c.word]
             if (prev == null || prev.score < c.score) out[c.word] = c
         }
@@ -107,6 +109,8 @@ class WordDictionary private constructor(
             starts.add(first)
             Keys.neighbors(lang, first).forEach { starts.add(it) }
             Keys.umlautPartner(first)?.let { starts.add(it) }
+            // vertauschte erste Buchstaben („nazeigen“ → „anzeigen“)
+            if (t.length >= 3) starts.add(t[1])
             for (s in starts) {
                 val idx = buckets[s] ?: continue
                 for (i in idx) {
@@ -135,11 +139,14 @@ class WordDictionary private constructor(
             for (i in idx) {
                 val k = keys[i]
                 if (k.length !in minLen..maxLen) continue
+                if (isAllCaps(words[i])) continue
                 action(words[i], k, freqs[i])
                 if (++n >= maxPerBucket) break
             }
         }
     }
+
+    private fun isAllCaps(w: String) = w.length > 1 && w.all { !it.isLetter() || it.isUpperCase() }
 
     /** Gewichtete Damerau-Levenshtein-Distanz (Nachbartasten und Umlaute günstiger). */
     private fun distance(a: String, b: String, cutoff: Float, bLen: Int = b.length): Float {
@@ -171,7 +178,7 @@ class WordDictionary private constructor(
     }
 
     companion object {
-        private const val MAX_WORDS = 140_000
+        private const val MAX_WORDS = 260_000
 
         fun load(context: Context, lang: String): WordDictionary {
             val w = ArrayList<String>(MAX_WORDS)
