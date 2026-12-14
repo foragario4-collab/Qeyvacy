@@ -57,6 +57,7 @@ fun LicenseScreen(onBack: () -> Unit) {
                     "Joda-Time, Apache Commons IO" to "Apache 2.0",
                     "AndroidX, Jetpack Compose, CameraX" to "Apache 2.0",
                     "ZXing (QR-Erkennung)" to "Apache 2.0",
+                    "Tastatur-Wörterbücher (AOSP, über OpenBoard)" to "Apache 2.0",
                     "Schrift Inter" to "SIL Open Font License 1.1"
                 ).forEach { (name, lic) ->
                     RowDivider()
@@ -73,8 +74,9 @@ fun LicenseScreen(onBack: () -> Unit) {
             }
             InfoCard(
                 "Datenschutz",
-                "Qeyvacy hat keine Internet-Berechtigung. Deine Daten bleiben in deiner .kdbx-Datei " +
-                        "und werden von Android nicht gesichert."
+                "Qeyvacy nutzt das Internet nur, wenn du auf „Nach Update suchen“ tippst – und nur zu GitHub. " +
+                        "Dein Tresor bleibt verschlüsselt in der App und wird von Android nicht gesichert. " +
+                        "Die Tastatur sendet nichts und lernt nie aus Passwortfeldern."
             )
         }
     }

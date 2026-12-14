@@ -1,0 +1,52 @@
+/*
+ * Qeyvacy – Passwort-Manager für GrapheneOS
+ * GPL v3 – siehe LICENSE
+ */
+package at.qeyvacy.app.ime
+
+import android.view.View
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** Art des Eingabefelds – bestimmt Tasten, Vorschläge und ob gelernt werden darf. */
+enum class FieldKind { TEXT, PASSWORD, EMAIL, URI, NUMBER, PHONE }
+
+/** Ausgewähltes Konto für die Passwort-Leiste (nur im Speicher, verfällt nach kurzer Zeit). */
+class PickedCredential(
+    val packageName: String,
+    val title: String,
+    val username: String,
+    val password: CharArray,
+    val entryId: java.util.UUID,
+    val hasOtp: Boolean,
+    val until: Long
+)
+
+/** Ein Vorschlag in der Leiste. [auto] = wird beim Leerzeichen automatisch eingesetzt. */
+data class BarWord(val text: String, val auto: Boolean = false, val literal: Boolean = false)
+
+/** Alles, was die Oberfläche der Tastatur anzeigt. */
+class KbState {
+    /** 0 Buchstaben, 1 Ziffern, 2 Zeichen, 3 Emoji */
+    var mode by mutableIntStateOf(0)
+    /** 0 aus, 1 einmal, 2 Feststelltaste */
+    var shift by mutableIntStateOf(0)
+    var lang by mutableStateOf("de")
+    var kind by mutableStateOf(FieldKind.TEXT)
+    var actionLabel by mutableStateOf("Eingabe")
+    var actionBlue by mutableStateOf(false)
+    var words by mutableStateOf<List<BarWord>>(emptyList())
+    var inline by mutableStateOf<List<View>>(emptyList())
+    var credential by mutableStateOf<PickedCredential?>(null)
+    var showCredential by mutableStateOf(false)
+    var swipeEnabled by mutableStateOf(true)
+    var languages by mutableStateOf(listOf("de", "en"))
+    /** Wird bei jedem neuen Eingabefeld hochgezählt (setzt die Tasten zurück). */
+    var session by mutableIntStateOf(0)
+
+    /** Lang gedrückte Taste mit Sonderzeichen offen – dann kein Wischen. */
+    @Volatile
+    var altOpen = false
+}

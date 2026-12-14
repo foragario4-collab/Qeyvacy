@@ -16,7 +16,13 @@ import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
+import android.service.autofill.InlinePresentation
 import android.service.autofill.Presentations
+import android.graphics.drawable.Icon
+import androidx.autofill.inline.UiVersions
+import androidx.autofill.inline.v1.InlineSuggestionUi
+import at.qeyvacy.app.core.Matching
+import at.qeyvacy.app.core.Requester
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
 import android.widget.RemoteViews
@@ -65,10 +71,14 @@ class QeyvacyAutofillService : AutofillService() {
             val views = RemoteViews(packageName, R.layout.autofill_item).apply {
                 setTextViewText(R.id.autofill_text, label)
             }
-            val presentations = Presentations.Builder()
+            val presentationsBuilder = Presentations.Builder()
                 .setMenuPresentation(views)
                 .setDialogPresentation(views)
-                .build()
+            // Qeyvacy-Tastatur (oder andere Tastatur mit Leiste): Vorschlag direkt in der Tastatur
+            inlinePresentation(request, callerPackage, parsed.webDomain, parsed.webScheme)?.let {
+                presentationsBuilder.setInlinePresentation(it)
+            }
+            val presentations = presentationsBuilder.build()
 
             val dataset = Dataset.Builder(presentations).apply {
                 usernameId?.let { setField(it, null) }
@@ -79,6 +89,39 @@ class QeyvacyAutofillService : AutofillService() {
             callback.onSuccess(FillResponse.Builder().addDataset(dataset).build())
         } catch (e: Exception) {
             callback.onSuccess(null)
+        }
+    }
+
+    private fun inlinePresentation(request: FillRequest, pkg: String, webDomain: String?, webScheme: String?): InlinePresentation? {
+        val inlineRequest = request.inlineSuggestionsRequest ?: return null
+        val spec = inlineRequest.inlinePresentationSpecs.firstOrNull() ?: return null
+        if (!UiVersions.getVersions(spec.style).contains(UiVersions.INLINE_UI_VERSION_1)) return null
+        return try {
+            var title = "Qeyvacy"
+            var subtitle = if (Vault.isUnlocked) "Konto wählen" else "Entsperren"
+            if (Vault.isUnlocked) {
+                val requester = Requester.build(this, pkg, webDomain, webScheme)
+                val found = Matching.candidates(requester)
+                if (found.size == 1) {
+                    title = found[0].title
+                    subtitle = found[0].username
+                } else if (found.size > 1) {
+                    subtitle = "${found.size} Konten"
+                }
+            }
+            val attribution = PendingIntent.getActivity(
+                this, 0,
+                Intent(this, at.qeyvacy.app.ui.MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE
+            )
+            val content = InlineSuggestionUi.newContentBuilder(attribution)
+                .setTitle(title)
+                .setContentDescription("$title $subtitle")
+                .setStartIcon(Icon.createWithResource(this, R.drawable.ic_kb_key))
+            if (subtitle.isNotBlank()) content.setSubtitle(subtitle)
+            InlinePresentation(content.build().slice, spec, false)
+        } catch (_: Exception) {
+            null
         }
     }
 

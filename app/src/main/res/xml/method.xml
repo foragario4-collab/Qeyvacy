@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="at.qeyvacy.app.ui.MainActivity"
+    android:supportsInlineSuggestions="true"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:label="@string/keyboard_subtype_de"
+        android:imeSubtypeLocale="de_AT"
+        android:languageTag="de-AT"
+        android:imeSubtypeMode="keyboard" />
+    <subtype
+        android:label="@string/keyboard_subtype_en"
+        android:imeSubtypeLocale="en_US"
+        android:languageTag="en-US"
+        android:imeSubtypeMode="keyboard" />
+</input-method>

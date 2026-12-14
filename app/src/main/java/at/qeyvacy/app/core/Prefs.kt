@@ -66,6 +66,14 @@ object Prefs {
     fun lastBackup(context: Context): Long = sp(context).getLong(KEY_LAST_BACKUP, 0L)
     fun setLastBackup(context: Context, time: Long) = sp(context).edit { putLong(KEY_LAST_BACKUP, time) }
 
+    // ---- Tastatur ----
+    fun kbBool(context: Context, key: String, default: Boolean = true): Boolean =
+        sp(context).getBoolean("kb_$key", default)
+    fun setKbBool(context: Context, key: String, value: Boolean) =
+        sp(context).edit { putBoolean("kb_$key", value) }
+    fun kbLang(context: Context): String = sp(context).getString("kb_lang", "de") ?: "de"
+    fun setKbLang(context: Context, value: String) = sp(context).edit { putString("kb_lang", value) }
+
     fun bioAsked(context: Context): Boolean = sp(context).getBoolean(KEY_BIO_ASKED, false)
     fun setBioAsked(context: Context) = sp(context).edit { putBoolean(KEY_BIO_ASKED, true) }
 

@@ -14,6 +14,8 @@ zxing = "3.5.3"
 commons-io = "2.21.0"
 joda-time = "2.14.1"
 bouncycastle = "1.87"
+autofill = "1.1.0"
+savedstate = "1.2.1"
 
 [libraries]
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
@@ -34,6 +36,8 @@ androidx-camera-view = { group = "androidx.camera", name = "camera-view", versio
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 commons-io = { group = "commons-io", name = "commons-io", version.ref = "commons-io" }
 joda-time = { group = "joda-time", name = "joda-time", version.ref = "joda-time" }
+androidx-autofill = { group = "androidx.autofill", name = "autofill", version.ref = "autofill" }
+androidx-savedstate = { group = "androidx.savedstate", name = "savedstate-ktx", version.ref = "savedstate" }
 bouncycastle-pkix = { group = "org.bouncycastle", name = "bcpkix-jdk18on", version.ref = "bouncycastle" }
 
 [plugins]

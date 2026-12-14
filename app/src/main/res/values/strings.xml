@@ -3,4 +3,7 @@
     <string name="app_name">Qeyvacy</string>
     <string name="credential_provider_subtitle">Passkeys aus deinem Tresor</string>
     <string name="autofill_locked">Qeyvacy – mit Fingerabdruck ausfüllen</string>
+    <string name="keyboard_name">Qeyvacy-Tastatur</string>
+    <string name="keyboard_subtype_de">Deutsch</string>
+    <string name="keyboard_subtype_en">Englisch</string>
 </resources>

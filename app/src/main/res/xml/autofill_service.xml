@@ -2,7 +2,7 @@
 <!-- Liste der Browser-Kompatibilitätspakete aus KeePassDX übernommen (GPL v3). -->
 <autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="at.qeyvacy.app.ui.MainActivity"
-    android:supportsInlineSuggestions="false">
+    android:supportsInlineSuggestions="true">
     <compatibility-package
         android:name="alook.browser"
         android:maxLongVersionCode="10000000000" />

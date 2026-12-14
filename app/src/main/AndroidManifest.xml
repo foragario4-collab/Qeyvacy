@@ -81,6 +81,29 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Qeyvacy.Sheet" />
 
+        <activity
+            android:name=".ime.KeyboardPickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
+            android:theme="@style/Theme.Qeyvacy.Sheet" />
+
+        <!-- Qeyvacy-Tastatur: Vorschläge, Autokorrektur, Wischen und Ausfüllen. Sendet nichts. -->
+        <service
+            android:name=".ime.QeyvacyKeyboardService"
+            android:label="@string/keyboard_name"
+            android:exported="true"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
+
         <service
             android:name=".autofill.QeyvacyAutofillService"
             android:label="@string/app_name"

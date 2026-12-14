@@ -1,0 +1,894 @@
+/*
+ * Qeyvacy – Passwort-Manager für GrapheneOS
+ * GPL v3 – siehe LICENSE
+ *
+ * Oberfläche der Qeyvacy-Tastatur (Glas-Look wie die Tresor-Tastatur):
+ * Tasten 45 dp hoch, 5 dp Abstand, 11 dp zwischen den Reihen, Buchstaben-Blase beim Drücken,
+ * lange drücken für Sonderzeichen, Wisch-Tippen über die Buchstaben.
+ */
+package at.qeyvacy.app.ime
+
+import android.content.Context
+import android.media.AudioManager
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.hypot
+
+private val KEY_H = 45.dp
+private val KEY_GAP = 5.dp
+private val ROW_GAP = 11.dp
+private val BAR_H = 44.dp
+private val KEY_RADIUS = 9.dp
+private val SEND_BLUE = Color(0xFF0A84FF)
+private val ACCENT = Color(0xFF4C9DFF)
+private val BUBBLE = Color(0xFF6E7183)
+private val INK = Color(0xFF1C1C24)
+private val KEY_TEXT = TextStyle(fontSize = 23.sp, color = Color.White)
+private val FN_TEXT = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
+private val BAR_TEXT = TextStyle(fontSize = 16.sp, color = Color.White)
+
+private val EMOJIS = listOf(
+    "😀", "😂", "😍", "🥰", "😘", "😊", "😉", "😎",
+    "🤔", "😅", "😭", "😡", "👍", "👎", "👏", "🙏",
+    "❤️", "🔥", "✨", "🎉", "💯", "🙂", "😇", "⭐",
+    "👋", "💪", "🙌", "🤝", "😴", "🤫", "🔒", "🌙",
+)
+
+/** Lange drücken: Sonderzeichen wie am iPhone (mit dem Finger seitlich auswählen). */
+private val ALTS: Map<Char, List<String>> = mapOf(
+    'a' to listOf("ä", "à", "á", "â", "æ", "ã", "å"),
+    'o' to listOf("ö", "ò", "ó", "ô", "õ", "ø", "œ"),
+    'u' to listOf("ü", "ù", "ú", "û"),
+    'e' to listOf("é", "è", "ê", "ë", "€"),
+    's' to listOf("ß", "š", "ś", "ş"),
+    'c' to listOf("č", "ć", "ç"),
+    'z' to listOf("ž", "ź", "ż"),
+    'n' to listOf("ñ", "ń"),
+    'i' to listOf("í", "ì", "î", "ï", "ı"),
+    'y' to listOf("ý", "ÿ"),
+    'd' to listOf("đ"),
+    'g' to listOf("ğ"),
+    'l' to listOf("ł"),
+    '-' to listOf("–", "—", "•"),
+    '?' to listOf("¿"),
+    '!' to listOf("¡"),
+    '"' to listOf("„", "“", "”", "«", "»"),
+    '\'' to listOf("‚", "‘", "’"),
+    '€' to listOf("$", "£", "¥", "₺", "₽"),
+    '.' to listOf("…"),
+)
+
+private fun languageName(lang: String) = when (lang) {
+    "de" -> "Deutsch"
+    "en" -> "English"
+    else -> lang
+}
+
+private object KbIcons {
+    private fun stroke(name: String, d: String, width: Float = 2f) =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
+            pathData = addPathNodes(d),
+            fill = null,
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = width,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ).build()
+
+    private fun filled(name: String, d: String) =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
+            pathData = addPathNodes(d),
+            fill = SolidColor(Color.White),
+        ).build()
+
+    val backspace = stroke("backspace", "M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1H9l-6 -7z M12 9l6 6 M18 9l-6 6", 1.8f)
+    val shift = stroke("shift", "M12 4l8 8h-4v7H8v-7H4z")
+    val shiftOn = filled("shiftOn", "M12 3.2l8.8 8.8h-4.3v7.5h-9v-7.5H3.2z")
+    val emoji = stroke("emoji", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18z M8.5 14a4 4 0 0 0 7 0 M9 9.5h.01 M15 9.5h.01")
+    val globe = stroke("globe", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18z M3 12h18 M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4 -3.8 9 M12 3c-2.5 2.6 -3.8 5.6 -3.8 9s1.3 6.4 3.8 9", 1.8f)
+    val key = stroke("key", "M8 8a4 4 0 1 0 0 8a4 4 0 1 0 0 -8z M12 12h9 M18 12v3 M21 12v2")
+    val close = stroke("close", "M7 7l10 10 M17 7l-10 10")
+    val user = stroke("user", "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0 -8z M5 20c1.2 -3.4 3.8 -5 7 -5s5.8 1.6 7 5")
+    val lock = stroke("lock", "M7 11h10a3 3 0 0 1 3 3v4a3 3 0 0 1 -3 3H7a3 3 0 0 1 -3 -3v-4a3 3 0 0 1 3 -3z M8 11V7a4 4 0 0 1 8 0v4")
+    val timer = stroke("timer", "M12 6a7 7 0 1 0 0 14a7 7 0 1 0 0 -14z M12 9v4l2 2 M10 3h4")
+}
+
+/** Gemeinsamer Glas-Look für alle Tasten: weicher Schatten unten, leichter Verlauf, hauchfeiner Rand. */
+private fun Modifier.keyFace(kind: Int, pressed: Boolean): Modifier = drawBehind {
+    val r = CornerRadius(KEY_RADIUS.toPx())
+    if (kind != 3) drawRoundRect(Color.Black.copy(alpha = 0.40f), topLeft = Offset(0f, 1.2.dp.toPx()), size = size, cornerRadius = r)
+    val brush = when {
+        kind == 2 -> Brush.verticalGradient(listOf(SEND_BLUE.copy(alpha = if (pressed) 0.75f else 1f), SEND_BLUE.copy(alpha = if (pressed) 0.65f else 0.92f)))
+        kind == 4 -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.90f)))
+        kind == 1 && !pressed -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.11f)))
+        kind == 3 && !pressed -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+        pressed -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.46f), Color.White.copy(alpha = 0.40f)))
+        else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.31f), Color.White.copy(alpha = 0.25f)))
+    }
+    drawRoundRect(brush, size = size, cornerRadius = r)
+    if (kind != 3) drawRoundRect(Color.White.copy(alpha = 0.06f), size = size, cornerRadius = r, style = Stroke(0.6.dp.toPx()))
+}
+
+/** Tipp-Rückmeldung: kurzes Klicken (Vibration) und – wenn im System an – Tastenton. */
+private fun keyFeedback(view: View, sound: Int = AudioManager.FX_KEYPRESS_STANDARD) {
+    try {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    } catch (_: Exception) {
+    }
+    try {
+        (view.context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.playSoundEffect(sound)
+    } catch (_: Exception) {
+    }
+}
+
+/** Lage der Buchstabentasten (Mitte, in Pixeln relativ zum Fenster) für das Wischen. */
+private class KeyGeo {
+    val centers = HashMap<Char, SwipeDecoder.P>()
+    var keyWidth = 0f
+}
+
+@Composable
+fun KeyboardUi(s: KbState, svc: QeyvacyKeyboardService) {
+    val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    Column(Modifier.fillMaxWidth()) {
+        // Durchsichtiger Streifen für die Buchstaben-Blasen der obersten Reihe
+        Spacer(Modifier.fillMaxWidth().height(QeyvacyKeyboardService.OVERHANG_DP.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color(0xFF2A2C3C), Color(0xFF1A1B26))), shape)
+                .drawBehind {
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(Color.White.copy(alpha = 0.07f), Color.Transparent),
+                            center = Offset(size.width * 0.2f, 0f), radius = size.width * 0.7f
+                        ),
+                        size = size.copy(height = size.height * 0.5f)
+                    )
+                }
+                .navigationBarsPadding()
+                .padding(start = 3.dp, end = 3.dp, top = 6.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(ROW_GAP)
+        ) {
+            TopBar(s, svc)
+            if (s.kind == FieldKind.NUMBER || s.kind == FieldKind.PHONE) NumberPad(s, svc) else LetterPad(s, svc)
+        }
+    }
+}
+
+// ───────────────────────── Leiste oben ─────────────────────────
+
+@Composable
+private fun TopBar(s: KbState, svc: QeyvacyKeyboardService) {
+    val cred = s.credential
+    Row(
+        Modifier.fillMaxWidth().height(BAR_H).padding(horizontal = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when {
+            s.showCredential && cred != null -> {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (cred.username.isNotEmpty()) BarChip(KbIcons.user, cred.username) { svc.insertUsername() }
+                    BarChip(KbIcons.lock, "Passwort") { svc.insertPassword() }
+                    if (cred.hasOtp) BarChip(KbIcons.timer, "2FA-Code") { svc.insertOtp() }
+                }
+                BarIcon(KbIcons.close, "Konto schließen") { svc.clearCredential() }
+            }
+            s.inline.isNotEmpty() -> {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    s.inline.forEach { v ->
+                        AndroidView(factory = { v.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } })
+                    }
+                }
+                BarIcon(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
+            }
+            s.words.isNotEmpty() -> {
+                Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                    val list = s.words
+                    // Mittlere Position = wichtigster Vorschlag (wie am iPhone)
+                    val cells = when (list.size) {
+                        1 -> listOf(null, list[0], null)
+                        2 -> listOf(list[0], list[1], null)
+                        else -> listOf(list[0], list[1], list[2])
+                    }
+                    cells.forEachIndexed { i, w ->
+                        if (i > 0) Box(Modifier.width(1.dp).height(22.dp).background(Color.White.copy(alpha = 0.12f)))
+                        WordCell(w, Modifier.weight(1f)) { if (w != null) svc.pick(w) }
+                    }
+                }
+                BarIcon(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
+            }
+            else -> {
+                Spacer(Modifier.weight(1f))
+                if (s.kind == FieldKind.PASSWORD || s.kind == FieldKind.EMAIL) {
+                    BarChip(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    BarIcon(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WordCell(w: BarWord?, modifier: Modifier, onClick: () -> Unit) {
+    val view = LocalView.current
+    var pressed by remember { mutableStateOf(false) }
+    val tap by rememberUpdatedState(onClick)
+    Box(
+        modifier
+            .fillMaxHeight()
+            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (pressed && w != null) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+            .pointerInput(w) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    if (w == null) return@awaitEachGesture
+                    pressed = true
+                    val up = waitForUpOrCancellation()
+                    pressed = false
+                    if (up != null) {
+                        keyFeedback(view)
+                        tap()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        if (w != null) {
+            Text(
+                if (w.literal) "„${w.text}“" else w.text,
+                style = BAR_TEXT.copy(fontWeight = if (w.auto) FontWeight.SemiBold else FontWeight.Normal),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BarChip(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    PressArea(
+        Modifier
+            .height(36.dp)
+            .clip(shape)
+            .background(ACCENT.copy(alpha = 0.20f), shape),
+        onClick
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = ACCENT, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(label, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun BarIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    PressArea(
+        Modifier
+            .padding(start = 6.dp)
+            .size(40.dp)
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.08f), shape),
+        onClick
+    ) {
+        Icon(icon, label, tint = ACCENT, modifier = Modifier.size(21.dp))
+    }
+}
+
+/** Fläche, die beim Drücken leicht aufhellt und beim Loslassen auslöst. */
+@Composable
+private fun PressArea(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val view = LocalView.current
+    var pressed by remember { mutableStateOf(false) }
+    val tap by rememberUpdatedState(onClick)
+    Box(
+        modifier
+            .drawWithContent {
+                drawContent()
+                if (pressed) drawRect(Color.White.copy(alpha = 0.12f))
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    val up = waitForUpOrCancellation()
+                    pressed = false
+                    if (up != null) {
+                        keyFeedback(view)
+                        tap()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+// ───────────────────────── Buchstaben ─────────────────────────
+
+@Composable
+private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
+    var lastShiftTap by remember { mutableStateOf(0L) }
+    val rows = Keys.rows(s.lang)
+    val upper = s.shift > 0
+    val geo = remember(s.lang) { KeyGeo() }
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val trail = remember { mutableStateOf<List<Offset>>(emptyList()) }
+    var padOrigin by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(s.session) { s.mode = 0 }
+
+    fun type(str: String) = svc.type(str)
+    val maxCols = rows.maxOf { it.length }
+
+    when (s.mode) {
+        0 -> {
+            // Buchstabenbereich mit Wisch-Erkennung
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { padOrigin = it.positionInRoot() }
+                    .drawWithContent {
+                        drawContent()
+                        val pts = trail.value
+                        if (pts.size > 1) {
+                            val path = Path()
+                            path.moveTo(pts[0].x, pts[0].y)
+                            for (i in 1 until pts.size) path.lineTo(pts[i].x, pts[i].y)
+                            drawPath(path, ACCENT.copy(alpha = 0.75f), style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
+                    }
+                    .pointerInput(s.swipeEnabled) {
+                        if (!s.swipeEnabled) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val kw = geo.keyWidth
+                            if (kw <= 0f) return@awaitEachGesture
+                            // Nur wenn auf einer Buchstabentaste begonnen wird
+                            val startRoot = SwipeDecoder.P(down.position.x + padOrigin.x, down.position.y + padOrigin.y)
+                            val onLetter = geo.centers.values.any { hypot(it.x - startRoot.x, it.y - startRoot.y) < kw * 0.75f }
+                            if (!onLetter) return@awaitEachGesture
+                            val points = ArrayList<Offset>()
+                            points.add(down.position)
+                            var swiping = false
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!swiping && !s.altOpen) {
+                                    val d = hypot(ch.position.x - down.position.x, ch.position.y - down.position.y)
+                                    if (d > kw * 0.85f) swiping = true
+                                }
+                                if (swiping) {
+                                    points.add(ch.position)
+                                    trail.value = points.toList()
+                                    ch.consume()
+                                }
+                                if (!ch.pressed) break
+                            }
+                            if (swiping && points.size > 3) {
+                                val trace = points.map { SwipeDecoder.P(it.x + padOrigin.x, it.y + padOrigin.y) }
+                                val centers = HashMap(geo.centers)
+                                scope.launch {
+                                    val result = withContext(Dispatchers.Default) { svc.decodeSwipe(trace, centers, kw) }
+                                    svc.swiped(result)
+                                    try {
+                                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    } catch (_: Exception) {
+                                    }
+                                    delay(120)
+                                    trail.value = emptyList()
+                                }
+                            } else trail.value = emptyList()
+                        }
+                    },
+                verticalArrangement = Arrangement.spacedBy(ROW_GAP)
+            ) {
+                for (r in 0..1) {
+                    val row = rows[r]
+                    KeyRow {
+                        val pad = (maxCols - row.length) / 2f
+                        if (pad > 0f) Spacer(Modifier.weight(pad))
+                        row.forEach { c -> CharKey(c, upper, Modifier.weight(1f), s, geo, ::type) }
+                        if (pad > 0f) Spacer(Modifier.weight(pad))
+                    }
+                }
+                KeyRow {
+                    val row = rows[2]
+                    val side = ((maxCols - row.length) / 2f).coerceAtLeast(1.2f)
+                    PressKey(
+                        Modifier.weight(side), kind = if (upper) 4 else 1,
+                        onTap = {
+                            val now = System.currentTimeMillis()
+                            svc.toggleShift(now - lastShiftTap < 350)
+                            lastShiftTap = now
+                        }
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(if (upper) KbIcons.shiftOn else KbIcons.shift, "Großbuchstaben", tint = if (upper) INK else Color.White, modifier = Modifier.size(21.dp))
+                            if (s.shift == 2) Box(Modifier.padding(top = 1.dp).size(width = 12.dp, height = 2.dp).background(INK))
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    row.forEach { c -> CharKey(c, upper, Modifier.weight(1f), s, geo, ::type) }
+                    Spacer(Modifier.width(4.dp))
+                    DeleteKey(Modifier.weight(side)) { svc.backspace() }
+                }
+            }
+        }
+        1, 2 -> {
+            val r1 = if (s.mode == 1) "1234567890" else "[]{}#%^*+="
+            val r2 = if (s.mode == 1) "-/:;()€&@\"" else "_\\|~<>$£¥•"
+            KeyRow { r1.forEach { c -> CharKey(c, false, Modifier.weight(1f), s, null, ::type) } }
+            KeyRow { r2.forEach { c -> CharKey(c, false, Modifier.weight(1f), s, null, ::type) } }
+            KeyRow {
+                PressKey(Modifier.weight(1.45f), kind = 1, onTap = { s.mode = if (s.mode == 1) 2 else 1 }) {
+                    Text(if (s.mode == 1) "#+=" else "123", style = FN_TEXT, maxLines = 1)
+                }
+                Spacer(Modifier.width(6.dp))
+                ".,?!'".forEach { c -> CharKey(c, false, Modifier.weight(1.4f), s, null, ::type) }
+                Spacer(Modifier.width(6.dp))
+                DeleteKey(Modifier.weight(1.45f)) { svc.backspace() }
+            }
+        }
+        else -> {
+            EMOJIS.chunked(8).take(3).forEach { row ->
+                KeyRow { row.forEach { e -> EmojiKey(e, Modifier.weight(1f)) { svc.type(e) } } }
+            }
+            KeyRow {
+                EMOJIS.drop(24).forEach { e -> EmojiKey(e, Modifier.weight(1f)) { svc.type(e) } }
+                DeleteKey(Modifier.weight(1.4f)) { svc.backspace() }
+            }
+        }
+    }
+    // Unterste Reihe
+    KeyRow {
+        PressKey(Modifier.weight(1.45f), kind = 1, onTap = { s.mode = if (s.mode == 0) 1 else 0 }) {
+            Text(if (s.mode == 0) "123" else "ABC", style = FN_TEXT, maxLines = 1)
+        }
+        if (s.languages.size > 1) {
+            PressKey(
+                Modifier.weight(1.1f), kind = 1,
+                onTap = { svc.switchLanguage() },
+                onLong = { svc.showSystemPicker() }
+            ) {
+                Icon(KbIcons.globe, "Sprache wechseln", tint = Color.White, modifier = Modifier.size(21.dp))
+            }
+        }
+        val extras = when (s.kind) {
+            FieldKind.URI -> listOf("/", ".")
+            FieldKind.EMAIL -> listOf("@", ".")
+            FieldKind.PASSWORD -> listOf(".")
+            else -> emptyList()
+        }
+        if (extras.isEmpty()) {
+            PressKey(Modifier.weight(1.1f), kind = if (s.mode == 3) 4 else 1, onTap = { s.mode = if (s.mode == 3) 0 else 3 }) {
+                Icon(KbIcons.emoji, "Emoji", tint = if (s.mode == 3) INK else Color.White, modifier = Modifier.size(22.dp))
+            }
+        } else extras.forEach { e -> CharKey(e[0], false, Modifier.weight(1f), s, null) { svc.type(it) } }
+        PressKey(
+            Modifier.weight(if (extras.isEmpty()) 4.2f else 5.3f - extras.size), kind = 0,
+            sound = AudioManager.FX_KEYPRESS_SPACEBAR,
+            onTap = { svc.space() }
+        ) {
+            Text(languageName(s.lang), style = FN_TEXT.copy(fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.75f)), maxLines = 1)
+        }
+        PressKey(Modifier.weight(2.2f), kind = if (s.actionBlue) 2 else 1, sound = AudioManager.FX_KEYPRESS_RETURN, onTap = { svc.action() }) {
+            Text(s.actionLabel, style = FN_TEXT.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+// ───────────────────────── Ziffernblock ─────────────────────────
+
+@Composable
+private fun NumberPad(s: KbState, svc: QeyvacyKeyboardService) {
+    val letters = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ")
+    for (r in 0 until 3) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            for (c in 1..3) {
+                val d = r * 3 + c
+                NumKey(d.toString(), letters[d - 1], Modifier.weight(1f)) { svc.type(d.toString()) }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (s.kind == FieldKind.PHONE) {
+            NumKey("+", "", Modifier.weight(1f)) { svc.type("+") }
+        } else {
+            PressKey(Modifier.weight(1f), height = 52.dp, kind = 2, sound = AudioManager.FX_KEYPRESS_RETURN, onTap = { svc.action() }) {
+                Text(s.actionLabel.takeIf { it != "Eingabe" } ?: "OK", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White), maxLines = 1)
+            }
+        }
+        NumKey("0", "", Modifier.weight(1f)) { svc.type("0") }
+        DeleteKey(Modifier.weight(1f), height = 52.dp) { svc.backspace() }
+    }
+}
+
+// ───────────────────────── Tasten ─────────────────────────
+
+@Composable
+private fun KeyRow(content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(KEY_GAP), content = content)
+}
+
+/**
+ * Funktionstaste: Rückmeldung beim Aufsetzen, ausgelöst beim Loslassen, beim Drücken heller.
+ * kind: 0 Buchstabentaste-Look, 1 Funktionstaste, 2 blau, 4 weiß (aktiv)
+ */
+@Composable
+private fun PressKey(
+    modifier: Modifier,
+    height: Dp = KEY_H,
+    kind: Int,
+    sound: Int = AudioManager.FX_KEYPRESS_STANDARD,
+    onTap: () -> Unit,
+    onLong: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val view = LocalView.current
+    val tap by rememberUpdatedState(onTap)
+    val long by rememberUpdatedState(onLong)
+    val scope = rememberCoroutineScope()
+    var pressed by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .height(height)
+            .keyFace(kind, pressed)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    keyFeedback(view, sound)
+                    var longFired = false
+                    val job = scope.launch {
+                        delay(500)
+                        val l = long
+                        if (l != null) {
+                            longFired = true
+                            try {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            } catch (_: Exception) {
+                            }
+                            l()
+                        }
+                    }
+                    var inside = true
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id }
+                        if (ch == null) {
+                            inside = false; break
+                        }
+                        val p = ch.position
+                        inside = p.x >= -20f && p.y >= -40f && p.x <= size.width + 20f && p.y <= size.height + 40f
+                        if (!ch.pressed) break
+                        ch.consume()
+                    }
+                    job.cancel()
+                    pressed = false
+                    if (inside && !longFired) tap()
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+/** Geometrie der Blase über einer Taste (alles in Pixeln, relativ zur linken oberen Ecke der Taste). */
+private class BubbleGeo(val left: Float, val width: Float, val topH: Float, val neck: Float, val kw: Float, val kh: Float) {
+    val height get() = topH + neck + kh
+}
+
+private fun bubbleGeo(kw: Float, kh: Float, wantW: Float, keyX: Float, screenW: Float, margin: Float): BubbleGeo {
+    val w = maxOf(wantW, kw)
+    val left = ((kw - w) / 2f).coerceIn(-keyX + margin, (screenW - keyX - w - margin).coerceAtLeast(-keyX + margin))
+    return BubbleGeo(left, w, kh * 1.12f, kh * 0.32f, kw, kh)
+}
+
+/** Umriss der Blase: oben breit und rund, mit weichem Hals hinunter zur Taste. */
+private fun bubblePath(g: BubbleGeo, r: Float, rb: Float): Path {
+    val l = -g.left
+    val rr = l + g.kw
+    val h = g.height
+    val t = g.topH
+    val n = g.neck
+    return Path().apply {
+        moveTo(r, 0f)
+        lineTo(g.width - r, 0f)
+        quadraticBezierTo(g.width, 0f, g.width, r)
+        lineTo(g.width, t)
+        cubicTo(g.width, t + n * 0.55f, rr, t + n * 0.45f, rr, t + n)
+        lineTo(rr, h - rb)
+        quadraticBezierTo(rr, h, rr - rb, h)
+        lineTo(l + rb, h)
+        quadraticBezierTo(l, h, l, h - rb)
+        lineTo(l, t + n)
+        cubicTo(l, t + n * 0.45f, 0f, t + n * 0.55f, 0f, t)
+        lineTo(0f, r)
+        quadraticBezierTo(0f, 0f, r, 0f)
+        close()
+    }
+}
+
+@Composable
+private fun Bubble(g: BubbleGeo, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    Box(
+        Modifier
+            .layout { m, c ->
+                val p = m.measure(Constraints.fixed(g.width.toInt(), g.height.toInt()))
+                layout(c.maxWidth, c.maxHeight) { p.place(g.left.toInt(), (g.kh - g.height).toInt()) }
+            }
+            .drawBehind {
+                val path = bubblePath(g, 11.dp.toPx(), KEY_RADIUS.toPx())
+                drawIntoCanvas { cv ->
+                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = BUBBLE.toArgb()
+                        setShadowLayer(10f, 0f, 3f, android.graphics.Color.argb(110, 0, 0, 0))
+                    }
+                    cv.nativeCanvas.drawPath(path.asAndroidPath(), paint)
+                }
+            }
+    ) {
+        Box(Modifier.fillMaxWidth().height(with(density) { g.topH.toDp() }), contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+/**
+ * Zeichentaste: Beim Aufsetzen erscheint die Blase mit dem Buchstaben groß darüber,
+ * geschrieben wird beim Loslassen. Lange drücken = Sonderzeichen; mit dem Finger seitlich auswählen.
+ * Beim Wischen übernimmt der Buchstabenbereich – dann wird hier nichts geschrieben.
+ */
+@Composable
+private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo: KeyGeo?, onType: (String) -> Unit) {
+    val label = if (upper) c.uppercase() else c.toString()
+    val alts = remember(c, upper) { ALTS[c.lowercaseChar()]?.map { if (upper && it != "ß") it.uppercase() else it } }
+    val type by rememberUpdatedState(onType)
+    val curLabel by rememberUpdatedState(label)
+    val curAlts by rememberUpdatedState(alts)
+    var pressed by remember { mutableStateOf(false) }
+    var altOpen by remember { mutableStateOf(false) }
+    var altSel by remember { mutableIntStateOf(0) }
+    var keyX by remember { mutableFloatStateOf(0f) }
+    var keyW by remember { mutableFloatStateOf(0f) }
+    var keyH by remember { mutableFloatStateOf(0f) }
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val screenW = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    val margin = with(density) { 3.dp.toPx() }
+    val cell = with(density) { 36.dp.toPx() }
+
+    fun altGeo(n: Int) = bubbleGeo(keyW, keyH, maxOf(n * maxOf(cell, keyW) + cell * 0.3f, keyW), keyX, screenW, margin)
+
+    Box(
+        modifier
+            .zIndex(if (pressed) 2f else 0f)
+            .height(KEY_H)
+            .onGloballyPositioned {
+                val p = it.positionInRoot()
+                keyX = p.x
+                keyW = it.size.width.toFloat()
+                keyH = it.size.height.toFloat()
+                if (geo != null && c.isLetter()) {
+                    geo.centers[c.lowercaseChar()] = SwipeDecoder.P(p.x + keyW / 2f, p.y + keyH / 2f)
+                    geo.keyWidth = keyW
+                }
+            }
+            .keyFace(0, false)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    altOpen = false
+                    altSel = 0
+                    keyFeedback(view)
+                    val long = scope.launch {
+                        delay(420)
+                        if (curAlts != null && pressed) {
+                            altOpen = true
+                            s.altOpen = true
+                            try {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                    var cancelled = false
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id }
+                        if (ch == null || ch.isConsumed) {
+                            // Wischen hat übernommen
+                            cancelled = true; break
+                        }
+                        val a = curAlts
+                        if (altOpen && a != null) {
+                            val g = altGeo(a.size)
+                            val cw = (g.width - cell * 0.3f) / a.size
+                            val sel = ((ch.position.x - g.left - cell * 0.15f) / cw).toInt().coerceIn(0, a.size - 1)
+                            if (sel != altSel) {
+                                altSel = sel
+                                try {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                        if (!ch.pressed) break
+                        ch.consume()
+                    }
+                    long.cancel()
+                    val a = curAlts
+                    if (!cancelled) type(if (altOpen && a != null) a[altSel] else curLabel)
+                    pressed = false
+                    altOpen = false
+                    s.altOpen = false
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, style = KEY_TEXT, maxLines = 1)
+        if (pressed && keyW > 0f) {
+            val a = alts
+            if (altOpen && a != null) {
+                val g = altGeo(a.size)
+                Bubble(g) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = with(density) { (cell * 0.15f).toDp() }),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        a.forEachIndexed { i, str ->
+                            Box(
+                                Modifier.weight(1f).height(with(density) { (g.topH * 0.78f).toDp() })
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (i == altSel) SEND_BLUE else Color.Transparent),
+                                contentAlignment = Alignment.Center
+                            ) { Text(str, style = TextStyle(fontSize = 24.sp, color = Color.White), maxLines = 1) }
+                        }
+                    }
+                }
+            } else {
+                val g = bubbleGeo(keyW, keyH, keyW * 1.5f, keyX, screenW, margin)
+                Bubble(g) { Text(label, style = TextStyle(fontSize = 36.sp, color = Color.White), maxLines = 1) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmojiKey(e: String, modifier: Modifier, onClick: () -> Unit) {
+    PressKey(modifier, kind = 3, onTap = onClick) {
+        Text(e, style = TextStyle(fontSize = 26.sp), maxLines = 1)
+    }
+}
+
+/** Löschtaste: gedrückt halten löscht immer weiter. */
+@Composable
+private fun DeleteKey(modifier: Modifier, height: Dp = KEY_H, onDelete: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val del by rememberUpdatedState(onDelete)
+    var pressed by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .height(height)
+            .keyFace(1, pressed)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    del()
+                    keyFeedback(view, AudioManager.FX_KEYPRESS_DELETE)
+                    val job = scope.launch {
+                        delay(420)
+                        while (true) {
+                            del()
+                            keyFeedback(view, AudioManager.FX_KEYPRESS_DELETE)
+                            delay(70)
+                        }
+                    }
+                    waitForUpOrCancellation()
+                    job.cancel()
+                    pressed = false
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) { Icon(KbIcons.backspace, "Löschen", tint = Color.White, modifier = Modifier.size(22.dp)) }
+}
+
+@Composable
+private fun NumKey(label: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
+    PressKey(modifier, height = 52.dp, kind = 0, onTap = onClick) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = TextStyle(fontSize = 25.sp, color = Color.White), maxLines = 1)
+            if (sub.isNotEmpty()) Text(sub, style = TextStyle(fontSize = 9.sp, letterSpacing = 1.5.sp, color = Color.White.copy(alpha = 0.6f)), maxLines = 1)
+        }
+    }
+}

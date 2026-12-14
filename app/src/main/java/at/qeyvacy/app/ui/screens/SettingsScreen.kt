@@ -84,6 +84,11 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     var screenOff by remember { mutableStateOf(Prefs.lockOnScreenOff(context)) }
     var passkeys by remember { mutableStateOf(Prefs.passkeysEnabled(context)) }
     var copyOtp by remember { mutableStateOf(Prefs.copyOtpAfterFill(context)) }
+    var kbSuggest by remember { mutableStateOf(Prefs.kbBool(context, "suggest")) }
+    var kbAuto by remember { mutableStateOf(Prefs.kbBool(context, "autocorrect")) }
+    var kbSwipe by remember { mutableStateOf(Prefs.kbBool(context, "swipe")) }
+    var kbLearn by remember { mutableStateOf(Prefs.kbBool(context, "learn")) }
+    var confirmClearWords by remember { mutableStateOf(false) }
     var minutes by remember { mutableIntStateOf(Prefs.autoLockMinutes(context)) }
     var autofillActive by remember { mutableStateOf(false) }
     var minutesMenu by remember { mutableStateOf(false) }
@@ -248,6 +253,56 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
+            Section("Tastatur") {
+                IconRow(
+                    "Qeyvacy-Tastatur einschalten",
+                    leading = { SymbolSquare("T", Glass.Blue) },
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Exception) {
+                        }
+                    }
+                ) { Chevron() }
+                RowDivider()
+                SwitchRow("Wortvorschläge", "W", Glass.Blue, kbSuggest) {
+                    kbSuggest = !kbSuggest
+                    Prefs.setKbBool(context, "suggest", kbSuggest)
+                }
+                RowDivider()
+                SwitchRow("Autokorrektur", "A", Glass.Orange, kbAuto) {
+                    kbAuto = !kbAuto
+                    Prefs.setKbBool(context, "autocorrect", kbAuto)
+                }
+                RowDivider()
+                SwitchRow("Wisch-Tippen", "~", Glass.Teal, kbSwipe) {
+                    kbSwipe = !kbSwipe
+                    Prefs.setKbBool(context, "swipe", kbSwipe)
+                }
+                RowDivider()
+                SwitchRow("Neue Wörter lernen", "L", Color(0xFF2BB673), kbLearn) {
+                    kbLearn = !kbLearn
+                    Prefs.setKbBool(context, "learn", kbLearn)
+                }
+                RowDivider()
+                IconRow(
+                    "Gelernte Wörter löschen",
+                    leading = { SymbolSquare("×", Glass.Red) },
+                    onClick = { confirmClearWords = true }
+                ) {}
+            }
+
+            GText(
+                "Die Tastatur sendet nichts und lernt nie aus Passwortfeldern. Gelernte Wörter bleiben verschlüsselt auf diesem Handy.",
+                size = 13.sp,
+                color = Glass.Tertiary,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+
             Section("Darstellung") {
                 ValueRow("Design", "G", Glass.Blue, "Glass", showChevron = false) {}
             }
@@ -337,6 +392,22 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 }
             },
             onDismiss = { updateOffer = null }
+        )
+    }
+
+    if (confirmClearWords) {
+        GlassDialog(
+            title = "Gelernte Wörter löschen?",
+            text = "Alle Wörter, die die Qeyvacy-Tastatur gelernt hat, werden gelöscht.",
+            confirm = "Löschen",
+            dismiss = "Abbrechen",
+            destructive = true,
+            onConfirm = {
+                confirmClearWords = false
+                at.qeyvacy.app.ime.UserWords.clear(context)
+                toast("Gelernte Wörter gelöscht")
+            },
+            onDismiss = { confirmClearWords = false }
         )
     }
 

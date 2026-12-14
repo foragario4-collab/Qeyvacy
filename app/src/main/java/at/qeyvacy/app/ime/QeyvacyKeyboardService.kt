@@ -1,0 +1,718 @@
+/*
+ * Qeyvacy – Passwort-Manager für GrapheneOS
+ * GPL v3 – siehe LICENSE
+ *
+ * Die Qeyvacy-Tastatur: Glas-Tastatur mit Wortvorschlägen, Autokorrektur, Wisch-Tippen und
+ * eingebautem Ausfüllen. Sie sendet nichts ins Internet und lernt nie aus Passwortfeldern.
+ */
+package at.qeyvacy.app.ime
+
+import android.content.Intent
+import android.inputmethodservice.InputMethodService
+import android.os.Bundle
+import android.text.InputType
+import android.util.Size
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
+import android.view.inputmethod.InputMethodManager
+import android.widget.inline.InlinePresentationSpec
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import at.qeyvacy.app.core.Prefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.BreakIterator
+
+class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner {
+
+    // ---- Lebenszyklus für Compose ----
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedState = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
+
+    val state = KbState()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var suggestJob: Job? = null
+    private var clearCredentialJob: Job? = null
+
+    private var dict: WordDictionary? = null
+    private var dictLang: String? = null
+
+    // ---- Tipp-Zustand ----
+    private val composing = StringBuilder()
+    /** Der erste Buchstabe wurde nur wegen des Satzanfangs groß geschrieben. */
+    private var composingAutoCap = false
+    /** Das aktuelle Wort kommt vom Wischen. */
+    private var composingSwipe = false
+    private var lastSwipeAlternatives: List<String> = emptyList()
+    /** Letzte Autokorrektur – Löschen direkt danach macht sie rückgängig. */
+    private var lastCorrection: Triple<String, String, String>? = null
+    private var prevWord: String? = null
+    private var lastSpaceTime = 0L
+
+    private var learn = true
+    private var suggestionsOn = true
+    private var autoCorrectOn = true
+    private var multiLine = false
+    private var actionId = EditorInfo.IME_ACTION_NONE
+    private var enterIsNewline = true
+
+    /** Höhe des durchsichtigen Bereichs über der Tastatur (für die Buchstaben-Blasen). */
+    var overhangPx = 0
+
+    override fun onCreate() {
+        super.onCreate()
+        savedState.performAttach()
+        savedState.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        UserWords.load(this)
+        state.lang = Prefs.kbLang(this)
+        loadDictionary(state.lang)
+    }
+
+    override fun onCreateInputView(): View {
+        window.window?.let { w ->
+            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            @Suppress("DEPRECATION")
+            w.navigationBarColor = 0xFF1A1B26.toInt()
+        }
+        window.window?.decorView?.let { d ->
+            d.setViewTreeLifecycleOwner(this)
+            d.setViewTreeSavedStateRegistryOwner(this)
+        }
+        overhangPx = (resources.displayMetrics.density * OVERHANG_DP).toInt()
+        return ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@QeyvacyKeyboardService)
+            setViewTreeSavedStateRegistryOwner(this@QeyvacyKeyboardService)
+            setContent { KeyboardUi(state, this@QeyvacyKeyboardService) }
+        }
+    }
+
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    /** Der durchsichtige Streifen oben gehört nicht zur Tastatur: dort gehen Berührungen an die App. */
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val view = window.window?.decorView ?: return
+        val area = view.findViewById<View>(android.R.id.inputArea) ?: return
+        val loc = IntArray(2)
+        area.getLocationInWindow(loc)
+        val t = loc[1].coerceAtLeast(0) + overhangPx
+        outInsets.contentTopInsets = t
+        outInsets.visibleTopInsets = t
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(0, t, view.width, view.height)
+    }
+
+    override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        if (lifecycleRegistry.currentState < Lifecycle.State.STARTED) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+        resetWord()
+        prevWord = null
+        state.inline = emptyList()
+        configureFor(attribute)
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        configureFor(info)
+        state.session++
+        state.mode = 0
+        val c = state.credential
+        state.showCredential = c != null && c.packageName == info.packageName && System.currentTimeMillis() < c.until
+        updateShift()
+        refreshSuggestions()
+    }
+
+    override fun onFinishInput() {
+        super.onFinishInput()
+        resetWord()
+        state.inline = emptyList()
+        UserWords.save()
+    }
+
+    override fun onDestroy() {
+        UserWords.save()
+        clearCredential()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun configureFor(info: EditorInfo) {
+        val type = info.inputType
+        val cls = type and InputType.TYPE_MASK_CLASS
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        state.kind = when (cls) {
+            InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_DATETIME -> FieldKind.NUMBER
+            InputType.TYPE_CLASS_PHONE -> FieldKind.PHONE
+            InputType.TYPE_CLASS_TEXT -> when (variation) {
+                InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+                InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD -> FieldKind.PASSWORD
+                InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> FieldKind.EMAIL
+                InputType.TYPE_TEXT_VARIATION_URI -> FieldKind.URI
+                else -> FieldKind.TEXT
+            }
+            else -> FieldKind.TEXT
+        }
+        val noSuggest = (type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
+        val privateField = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        val textLike = state.kind == FieldKind.TEXT
+        suggestionsOn = textLike && Prefs.kbBool(this, "suggest") && !(noSuggest && variation == InputType.TYPE_TEXT_VARIATION_FILTER)
+        autoCorrectOn = textLike && !noSuggest && Prefs.kbBool(this, "autocorrect")
+        learn = textLike && !privateField && Prefs.kbBool(this, "learn")
+        state.swipeEnabled = textLike && Prefs.kbBool(this, "swipe")
+        multiLine = (type and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        actionId = info.imeOptions and EditorInfo.IME_MASK_ACTION
+        val noEnterAction = (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+        enterIsNewline = noEnterAction || actionId == EditorInfo.IME_ACTION_NONE || actionId == EditorInfo.IME_ACTION_UNSPECIFIED
+        if (multiLine && actionId == EditorInfo.IME_ACTION_UNSPECIFIED) enterIsNewline = true
+        val custom = info.actionLabel?.toString()
+        state.actionLabel = when {
+            enterIsNewline -> "Eingabe"
+            !custom.isNullOrBlank() -> custom
+            actionId == EditorInfo.IME_ACTION_GO -> "Los"
+            actionId == EditorInfo.IME_ACTION_SEARCH -> "Suchen"
+            actionId == EditorInfo.IME_ACTION_SEND -> "Senden"
+            actionId == EditorInfo.IME_ACTION_NEXT -> "Weiter"
+            actionId == EditorInfo.IME_ACTION_PREVIOUS -> "Zurück"
+            actionId == EditorInfo.IME_ACTION_DONE -> "Fertig"
+            else -> "Eingabe"
+        }
+        state.actionBlue = !enterIsNewline
+    }
+
+    // ------------------------------------------------------------------
+    // Wörterbuch
+    // ------------------------------------------------------------------
+
+    private fun loadDictionary(lang: String) {
+        if (dictLang == lang && dict != null) return
+        dictLang = lang
+        dict = null
+        scope.launch {
+            val d = withContext(Dispatchers.IO) { WordDictionary.load(this@QeyvacyKeyboardService, lang) }
+            if (dictLang == lang) {
+                dict = d
+                refreshSuggestions()
+            }
+        }
+    }
+
+    fun switchLanguage() {
+        val langs = state.languages
+        val i = langs.indexOf(state.lang)
+        val next = langs[(i + 1).mod(langs.size)]
+        commitComposing(autocorrect = false, trailing = "")
+        state.lang = next
+        Prefs.setKbLang(this, next)
+        loadDictionary(next)
+    }
+
+    fun showSystemPicker() {
+        try {
+            getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+        } catch (_: Exception) {
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Tippen
+    // ------------------------------------------------------------------
+
+    private fun isWordChar(s: String): Boolean =
+        s.isNotEmpty() && s.all { it.isLetter() || it == '\'' || it == '’' } ||
+            (s == "-" && composing.isNotEmpty())
+
+    /** Ein Zeichen (oder Emoji) von der Tastatur. */
+    fun type(s: String) {
+        val ic = currentInputConnection ?: return
+        lastCorrection = null
+        if (composingSwipe) {
+            // Nach einem gewischten Wort: Buchstabe startet ein neues Wort mit Leerzeichen
+            val w = composing.toString()
+            resetWord()
+            if (isWordChar(s)) ic.commitText("$w ", 1) else ic.commitText(w, 1)
+            rememberWord(w)
+        }
+        if (suggestionsOn && isWordChar(s)) {
+            if (composing.isEmpty()) composingAutoCap = state.shift == 1 && s.firstOrNull()?.isUpperCase() == true && autoCapsWanted()
+            composing.append(s)
+            ic.setComposingText(composing, 1)
+        } else if (composing.isNotEmpty()) {
+            val isEndPunct = s.length == 1 && s[0] in ".,!?;:)]}\"»“”"
+            commitComposing(autocorrect = isEndPunct, trailing = s)
+        } else {
+            // Leerzeichen vor Satzzeichen entfernen, das vom Wischen kam
+            if (s.length == 1 && s[0] in ".,!?;:" ) {
+                val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+                if (before.endsWith(" ") && before.length == 2 && before[0].isLetterOrDigit() && System.currentTimeMillis() - lastSpaceTime < 60_000 && autoSpaced) {
+                    ic.deleteSurroundingText(1, 0)
+                }
+            }
+            ic.commitText(s, 1)
+        }
+        autoSpaced = false
+        if (state.shift == 1) state.shift = 0
+        updateShift()
+        refreshSuggestions()
+    }
+
+    private var autoSpaced = false
+
+    fun space() {
+        val ic = currentInputConnection ?: return
+        if (composing.isNotEmpty()) {
+            commitComposing(autocorrect = !composingSwipe, trailing = " ")
+        } else {
+            lastCorrection = null
+            val now = System.currentTimeMillis()
+            val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+            if (state.kind == FieldKind.TEXT && now - lastSpaceTime < 1200 && before.length == 2 &&
+                before[1] == ' ' && before[0].isLetterOrDigit()
+            ) {
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText(". ", 1)
+            } else {
+                ic.commitText(" ", 1)
+            }
+        }
+        lastSpaceTime = System.currentTimeMillis()
+        autoSpaced = false
+        updateShift()
+        refreshSuggestions()
+    }
+
+    fun backspace() {
+        val ic = currentInputConnection ?: return
+        val corr = lastCorrection
+        lastCorrection = null
+        if (corr != null) {
+            val (original, corrected, trailing) = corr
+            val before = ic.getTextBeforeCursor(corrected.length + trailing.length, 0)?.toString()
+            if (before == corrected + trailing) {
+                ic.deleteSurroundingText(corrected.length + trailing.length, 0)
+                composing.setLength(0)
+                composing.append(original)
+                composingSwipe = false
+                ic.setComposingText(composing, 1)
+                // Wort bewusst behalten → nicht mehr wegkorrigieren
+                if (learn) UserWords.learn(original, prevWord, strong = true)
+                updateShift()
+                refreshSuggestions(noAuto = true)
+                return
+            }
+        }
+        if (composing.isNotEmpty()) {
+            if (composingSwipe) {
+                composing.setLength(0)
+                composingSwipe = false
+                ic.commitText("", 1)
+            } else {
+                val it = BreakIterator.getCharacterInstance()
+                val str = composing.toString()
+                it.setText(str)
+                val p = it.preceding(str.length).let { x -> if (x == BreakIterator.DONE || x < 0) str.length - 1 else x }
+                composing.setLength(p.coerceAtLeast(0))
+                if (composing.isEmpty()) ic.commitText("", 1) else ic.setComposingText(composing, 1)
+            }
+        } else {
+            val sel = ic.getSelectedText(0)
+            if (!sel.isNullOrEmpty()) ic.commitText("", 1)
+            else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            if (suggestionsOn) restartComposingBeforeCursor()
+        }
+        autoSpaced = false
+        updateShift()
+        refreshSuggestions()
+    }
+
+    /** Nach dem Löschen: Wort vor dem Cursor wieder bearbeitbar machen (für Vorschläge). */
+    private fun restartComposingBeforeCursor() {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(40, 0)?.toString() ?: return
+        val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+        if (after.isNotEmpty() && after[0].isLetter()) return
+        var i = before.length
+        while (i > 0 && (before[i - 1].isLetter() || before[i - 1] == '\'')) i--
+        val word = before.substring(i)
+        if (word.isEmpty() || i == 0 && before.length >= 40) return
+        val extracted = ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0) ?: return
+        val cursor = extracted.startOffset + extracted.selectionStart
+        ic.setComposingRegion(cursor - word.length, cursor)
+        composing.setLength(0)
+        composing.append(word)
+        composingAutoCap = false
+        composingSwipe = false
+    }
+
+    fun action() {
+        val ic = currentInputConnection ?: return
+        commitComposing(autocorrect = false, trailing = "")
+        lastCorrection = null
+        if (enterIsNewline) {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        } else {
+            ic.performEditorAction(actionId)
+        }
+        updateShift()
+        refreshSuggestions()
+    }
+
+    /** Vorschlag aus der Leiste gewählt. */
+    fun pick(word: BarWord) {
+        val ic = currentInputConnection ?: return
+        lastCorrection = null
+        if (composing.isNotEmpty()) {
+            val typed = composing.toString()
+            resetWord()
+            ic.commitText(word.text + " ", 1)
+            if (word.literal && learn) UserWords.learn(word.text, prevWord, strong = true)
+            else rememberWord(word.text, typed)
+        } else {
+            val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+            val sep = if (before.isNotEmpty() && !before[0].isWhitespace()) " " else ""
+            ic.commitText(sep + word.text + " ", 1)
+            rememberWord(word.text)
+        }
+        lastSpaceTime = 0L
+        updateShift()
+        refreshSuggestions()
+    }
+
+    /** Wisch-Spur auswerten (im Hintergrund aufrufen). */
+    fun decodeSwipe(trace: List<SwipeDecoder.P>, centers: Map<Char, SwipeDecoder.P>, keyWidth: Float): List<String> {
+        val c = HashMap(centers)
+        centers['s']?.let { c['ß'] = it }
+        return SwipeDecoder.decode(trace, c, keyWidth, dict, UserWords.knownWords())
+    }
+
+    /** Gewischtes Wort einsetzen. */
+    fun swiped(candidates: List<String>) {
+        val ic = currentInputConnection ?: return
+        if (candidates.isEmpty()) return
+        lastCorrection = null
+        if (composing.isNotEmpty()) {
+            val w = composing.toString()
+            resetWord()
+            ic.commitText(w, 1)
+            rememberWord(w)
+        }
+        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        if (before.isNotEmpty() && !before[0].isWhitespace() && before[0] !in "([{\"„'") {
+            ic.commitText(" ", 1)
+        }
+        val caps = state.shift
+        fun styled(w: String): String = when {
+            caps == 2 -> w.uppercase()
+            caps == 1 -> w.replaceFirstChar { it.uppercase() }
+            else -> w
+        }
+        val best = styled(candidates.first())
+        composing.setLength(0)
+        composing.append(best)
+        composingSwipe = true
+        composingAutoCap = caps == 1 && autoCapsWanted()
+        lastSwipeAlternatives = candidates.drop(1).map { styled(it) }
+        ic.setComposingText(composing, 1)
+        autoSpaced = true
+        if (state.shift == 1) state.shift = 0
+        state.words = lastSwipeAlternatives.take(3).map { BarWord(it) }
+    }
+
+    /** Aktuelles Wort abschließen (mit Autokorrektur, falls passend). */
+    private fun commitComposing(autocorrect: Boolean, trailing: String) {
+        val ic = currentInputConnection ?: return
+        if (composing.isEmpty()) {
+            if (trailing.isNotEmpty()) ic.commitText(trailing, 1)
+            return
+        }
+        val typed = composing.toString()
+        val swipe = composingSwipe
+        val correction = if (autocorrect && autoCorrectOn && !swipe) correctionFor(typed) else null
+        resetWord()
+        if (correction != null && correction != typed) {
+            ic.commitText(correction + trailing, 1)
+            lastCorrection = Triple(typed, correction, trailing)
+            rememberWord(correction, typed)
+        } else {
+            ic.commitText(typed + trailing, 1)
+            rememberWord(typed)
+        }
+    }
+
+    private fun rememberWord(word: String, typed: String? = null) {
+        val w = normalizeForLearning(word, typed)
+        if (learn) UserWords.learn(w, prevWord)
+        prevWord = w
+    }
+
+    /** Groß nur wegen Satzanfang → klein lernen, wenn das Wort sonst klein geschrieben wird. */
+    private fun normalizeForLearning(word: String, @Suppress("UNUSED_PARAMETER") typed: String?): String {
+        if (word.isEmpty() || !word[0].isUpperCase()) return word
+        val canon = dict?.canonical(word)
+        return if (canon != null && canon[0].isLowerCase() && word.drop(1) == canon.drop(1)) canon else word
+    }
+
+    private fun correctionFor(typed: String): String? {
+        val d = dict ?: return null
+        if (typed.length < 2 || typed.any { it.isDigit() }) return null
+        if (d.contains(typed) || UserWords.isKnown(typed)) return null
+        val best = d.suggest(typed, 4).firstOrNull { !it.completion && it.distance > 0f } ?: return null
+        val limit = if (typed.length <= 4) 1.0f else 1.6f
+        if (best.distance > limit || d.frequency(best.word) < 30) return null
+        return applyCase(best.word, typed)
+    }
+
+    private fun applyCase(word: String, typed: String): String = when {
+        typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> word.uppercase()
+        typed[0].isUpperCase() -> word.replaceFirstChar { it.uppercase() }
+        else -> word
+    }
+
+    private fun resetWord() {
+        composing.setLength(0)
+        composingAutoCap = false
+        composingSwipe = false
+        lastSwipeAlternatives = emptyList()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (composing.isNotEmpty() && (candidatesStart < 0 || newSelStart != newSelEnd || newSelStart != candidatesEnd)) {
+            // Cursor wurde woanders hingesetzt
+            currentInputConnection?.finishComposingText()
+            resetWord()
+            lastCorrection = null
+            refreshSuggestions()
+        }
+        updateShift()
+    }
+
+    // ------------------------------------------------------------------
+    // Umschalttaste
+    // ------------------------------------------------------------------
+
+    fun toggleShift(doubleTap: Boolean) {
+        state.shift = when {
+            state.shift == 2 -> 0
+            state.shift == 1 && doubleTap -> 2
+            state.shift == 1 -> 0
+            else -> 1
+        }
+    }
+
+    private fun autoCapsWanted(): Boolean {
+        if (state.kind != FieldKind.TEXT) return false
+        val ic = currentInputConnection ?: return false
+        val info = currentInputEditorInfo ?: return false
+        return try {
+            ic.getCursorCapsMode(info.inputType) != 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun updateShift() {
+        if (state.shift == 2) return
+        if (composing.isNotEmpty()) {
+            if (state.shift == 1 && !composingSwipe) state.shift = 0
+            return
+        }
+        state.shift = if (autoCapsWanted()) 1 else 0
+    }
+
+    // ------------------------------------------------------------------
+    // Vorschläge
+    // ------------------------------------------------------------------
+
+    private fun refreshSuggestions(noAuto: Boolean = false) {
+        suggestJob?.cancel()
+        if (!suggestionsOn) {
+            state.words = emptyList()
+            return
+        }
+        if (composingSwipe) {
+            state.words = lastSwipeAlternatives.take(3).map { BarWord(it) }
+            return
+        }
+        val typed = composing.toString()
+        val prev = prevWord
+        val d = dict
+        suggestJob = scope.launch {
+            val list = withContext(Dispatchers.Default) {
+                if (typed.isEmpty()) {
+                    if (prev == null) emptyList()
+                    else UserWords.nextWords(prev).map { BarWord(it) }
+                } else buildWords(typed, d, noAuto)
+            }
+            state.words = list
+        }
+    }
+
+    private fun buildWords(typed: String, d: WordDictionary?, noAuto: Boolean): List<BarWord> {
+        val cands = ArrayList<Candidate>()
+        d?.suggest(typed, 6)?.let { cands.addAll(it) }
+        cands.addAll(UserWords.suggest(typed))
+        val seen = HashSet<String>()
+        val ordered = cands.sortedByDescending { it.score }
+            .map { applyCase(it.word, typed) }
+            .filter { seen.add(it.lowercase()) }
+        val known = d?.contains(typed) == true || UserWords.isKnown(typed)
+        val auto = if (!noAuto && autoCorrectOn) correctionFor(typed) else null
+        val out = ArrayList<BarWord>()
+        if (!known) out.add(BarWord(typed, literal = true))
+        if (auto != null) out.add(BarWord(auto, auto = true))
+        for (w in ordered) {
+            if (out.size >= 3) break
+            if (out.any { it.text.equals(w, ignoreCase = false) }) continue
+            if (w == typed && known) {
+                out.add(0, BarWord(w)); continue
+            }
+            out.add(BarWord(w))
+        }
+        return out.take(3)
+    }
+
+    // ------------------------------------------------------------------
+    // Passwort-Leiste
+    // ------------------------------------------------------------------
+
+    /** Kontoauswahl öffnen (Fingerabdruck in einem kleinen Glas-Fenster). */
+    fun openAccountPicker() {
+        val pkg = currentInputEditorInfo?.packageName ?: return
+        if (pkg == packageName) return
+        commitComposing(autocorrect = false, trailing = "")
+        KeyboardBridge.service = this
+        val intent = Intent(this, KeyboardPickActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+            putExtra(KeyboardPickActivity.EXTRA_PACKAGE, pkg)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun setCredential(c: PickedCredential) {
+        clearCredential()
+        state.credential = c
+        state.showCredential = true
+        clearCredentialJob = scope.launch {
+            delay(CREDENTIAL_TTL_MS)
+            clearCredential()
+        }
+    }
+
+    fun clearCredential() {
+        clearCredentialJob?.cancel()
+        state.credential?.password?.fill('\u0000')
+        state.credential = null
+        state.showCredential = false
+    }
+
+    fun insertUsername() {
+        val c = state.credential ?: return
+        if (System.currentTimeMillis() > c.until) return clearCredential()
+        commitComposing(false, "")
+        currentInputConnection?.commitText(c.username, 1)
+    }
+
+    fun insertPassword() {
+        val c = state.credential ?: return
+        if (System.currentTimeMillis() > c.until) return clearCredential()
+        commitComposing(false, "")
+        currentInputConnection?.commitText(String(c.password), 1)
+    }
+
+    fun insertOtp() {
+        val c = state.credential ?: return
+        if (System.currentTimeMillis() > c.until) return clearCredential()
+        val otp = at.qeyvacy.app.core.Vault.otpElement(c.entryId) ?: return
+        commitComposing(false, "")
+        currentInputConnection?.commitText(String(otp.token), 1)
+    }
+
+    // ------------------------------------------------------------------
+    // Vorschläge vom Autofill (in der Leiste statt im grauen Kästchen)
+    // ------------------------------------------------------------------
+
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
+        return try {
+            val d = resources.displayMetrics.density
+            val style = InlineStyle.build(this)
+            val spec = InlinePresentationSpec.Builder(
+                Size((90 * d).toInt(), (40 * d).toInt()),
+                Size((resources.displayMetrics.widthPixels - 70 * d).toInt(), (40 * d).toInt())
+            ).setStyle(style).build()
+            InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(3).build()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+        val suggestions = response.inlineSuggestions
+        if (suggestions.isEmpty()) {
+            state.inline = emptyList()
+            return true
+        }
+        val d = resources.displayMetrics.density
+        val views = arrayOfNulls<View>(suggestions.size)
+        var pending = suggestions.size
+        suggestions.forEachIndexed { i, s ->
+            try {
+                val size = Size(ViewGroupLayout.WRAP, (40 * d).toInt())
+                s.inflate(this, size, mainExecutor) { v ->
+                    views[i] = v
+                    pending--
+                    if (pending == 0) state.inline = views.filterNotNull()
+                }
+            } catch (_: Exception) {
+                pending--
+                if (pending == 0) state.inline = views.filterNotNull()
+            }
+        }
+        return true
+    }
+
+    companion object {
+        const val OVERHANG_DP = 24
+        private const val CREDENTIAL_TTL_MS = 120_000L
+    }
+}
+
+private object ViewGroupLayout {
+    const val WRAP = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+}
+
+/** Verbindung zwischen Kontoauswahl und Tastatur (nur im Speicher). */
+object KeyboardBridge {
+    @Volatile
+    var service: QeyvacyKeyboardService? = null
+}

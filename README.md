@@ -10,6 +10,7 @@ App-ID: `at.qeyvacy.app` · Mindestens Android 14 · Lizenz: GPL v3
 
 - Tresor im privaten Speicher der App (kann nicht versehentlich verschoben oder gelöscht werden), vorhandene `.kdbx` übernehmen, Sicherung als `.kdbx` exportieren
 - Vorlagen-Gruppe aus KeePassDX (E-Mail, Bank …) wird ausgeblendet
+- Qeyvacy-Tastatur im Glas-Look: Wortvorschläge, Autokorrektur (Löschen macht sie rückgängig), Wisch-Tippen, gelernte Wörter (verschlüsselt, nie aus Passwortfeldern), Deutsch/Englisch; Konto-Leiste zum Ausfüllen ohne Zwischenablage
 - Liste, Suche, Filter (Alle, Passkeys, Codes, Sicherheit)
 - Eintrag ansehen, bearbeiten, löschen (Papierkorb), Gruppen
 - Passwort-Generator (SecureRandom)
@@ -35,6 +36,11 @@ Die fertige App liegt unter **Releases**: [neueste Version](https://github.com/f
 
 In der App: **Einstellungen → Nach Update suchen** lädt die neueste Version direkt von GitHub, prüft die Signatur und startet die Installation.
 Internet wird nur dabei benutzt, nie im Hintergrund. Alternativ kann man das Repository in [Obtainium](https://github.com/ImranR98/Obtainium) eintragen.
+
+## Tastatur einschalten
+
+Einstellungen → Tastatur → „Qeyvacy-Tastatur einschalten“, dort Qeyvacy-Tastatur aktivieren und dann als Tastatur wählen
+(Globus-Taste lange drücken wechselt zwischen Tastaturen). Wörterbücher: AOSP LatinIME (Apache 2.0), übernommen aus OpenBoard.
 
 ## APK bauen (GitHub)
 
