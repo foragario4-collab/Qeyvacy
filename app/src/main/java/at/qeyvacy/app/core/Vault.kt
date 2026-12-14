@@ -204,41 +204,54 @@ object Vault {
         engine.setKeyRounds(rounds)
     }
 
-    /** Öffnet den Tresor mit dem Master-Passwort. */
+    /**
+     * Öffnet den Tresor mit dem Master-Passwort.
+     * Leeres Feld: zuerst ohne Passwort (wie KeePassXC „kein Passwort“), dann mit leerem Passwort.
+     */
     suspend fun open(password: CharArray) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val uri = Prefs.fileUri(appContext)?.let(Uri::parse)
                 ?: throw VaultException("Keine Tresor-Datei gewählt.")
             closeInternal()
-            val db = DatabaseInfo()
-            val credential = MasterCredential(password)
-            try {
-                val input = appContext.contentResolver.openInputStream(uri)
-                    ?: throw VaultException("Die Tresor-Datei kann nicht geöffnet werden.")
-                input.use { stream ->
-                    db.loadData(
-                        databaseStream = stream,
-                        masterCredential = credential,
-                        challengeResponseRetriever = noHardwareKey,
-                        readOnly = false,
-                        allowUserVerification = true,
-                        cacheDirectory = binaryDir(),
-                        limits = limits(),
-                        fixDuplicateUUID = true,
-                        progressTaskUpdater = null
-                    )
+            val attempts: List<CharArray?> = if (password.isEmpty()) listOf(null, CharArray(0)) else listOf(password)
+            var lastError: Exception? = null
+            for ((index, attempt) in attempts.withIndex()) {
+                val db = DatabaseInfo()
+                val credential = MasterCredential(attempt)
+                try {
+                    val input = appContext.contentResolver.openInputStream(uri)
+                        ?: throw VaultException("Die Tresor-Datei kann nicht geöffnet werden.")
+                    input.use { stream ->
+                        db.loadData(
+                            databaseStream = stream,
+                            masterCredential = credential,
+                            challengeResponseRetriever = noHardwareKey,
+                            readOnly = false,
+                            allowUserVerification = true,
+                            cacheDirectory = binaryDir(),
+                            limits = limits(),
+                            fixDuplicateUUID = true,
+                            progressTaskUpdater = null
+                        )
+                    }
+                    database = db
+                    fileUri = uri
+                    touch()
+                    refreshInternal()
+                    _state.value = VaultState.Unlocked
+                    return@withLock
+                } catch (e: Exception) {
+                    db.clearAndClose(binaryDir())
+                    val mapped = mapError(e)
+                    lastError = mapped
+                    val wrongPassword = e is InvalidCredentialsDatabaseException || e is HeaderHmacMismatchException
+                    // Nur bei falschem Passwort die zweite Variante probieren
+                    if (!wrongPassword || index == attempts.lastIndex) throw mapped
+                } finally {
+                    credential.clear()
                 }
-                database = db
-                fileUri = uri
-                touch()
-                refreshInternal()
-                _state.value = VaultState.Unlocked
-            } catch (e: Exception) {
-                db.clearAndClose(binaryDir())
-                throw mapError(e)
-            } finally {
-                credential.clear()
             }
+            throw lastError ?: VaultException("Entsperren fehlgeschlagen.")
         }
     }
 
@@ -260,6 +273,13 @@ object Vault {
 
     /** Prüft das Master-Passwort gegen den geöffneten Tresor (ohne neu zu entschlüsseln). */
     fun verifyPassword(password: CharArray): Boolean {
+        if (password.isEmpty()) {
+            return verifyCredential(null) || verifyCredential(CharArray(0))
+        }
+        return verifyCredential(password)
+    }
+
+    private fun verifyCredential(password: CharArray?): Boolean {
         val db = database ?: return false
         val credential = MasterCredential(password)
         return try {

@@ -181,7 +181,7 @@ fun CredentialSheet(
     }
 
     fun submitPassword() {
-        if (password.isEmpty() || phase == Phase.BUSY) return
+        if (phase == Phase.BUSY) return
         val chars = password.toCharArray()
         password = ""
         scope.launch {

@@ -119,7 +119,7 @@ fun UnlockScreen(activity: FragmentActivity) {
     }
 
     fun unlockWithPassword() {
-        if (busy || password.isEmpty()) return
+        if (busy) return
         busy = true
         error = null
         val chars = password.toCharArray()
