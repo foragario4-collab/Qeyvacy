@@ -221,23 +221,21 @@ fun KeyboardUi(s: KbState, svc: QeyvacyKeyboardService) {
 
 @Composable
 private fun KeyboardBody(s: KbState, svc: QeyvacyKeyboardService) {
-    val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     Column(Modifier.fillMaxWidth()) {
         // Durchsichtiger Streifen für die Buchstaben-Blasen der obersten Reihe
         Spacer(Modifier.fillMaxWidth().height(QeyvacyKeyboardService.OVERHANG_DP.dp))
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color(0xFF2A2C3C), Color(0xFF1A1B26))), shape)
+                .background(Brush.verticalGradient(listOf(Color(0xFF2A2C3C), Color(0xFF1A1B26))))
                 .drawBehind {
-                    // weicher Glanz oben links – mit derselben Rundung wie die Tastatur, damit die Ecke sauber bleibt
-                    drawRoundRect(
+                    // weicher Glanz oben links (Tastatur oben gerade, ohne runde Ecken – keine Lücken zur App)
+                    drawRect(
                         Brush.radialGradient(
                             listOf(Color.White.copy(alpha = 0.07f), Color.Transparent),
                             center = Offset(size.width * 0.2f, 0f), radius = size.width * 0.7f
                         ),
-                        size = size,
-                        cornerRadius = CornerRadius(26.dp.toPx())
+                        size = size
                     )
                 }
                 .padding(start = 3.dp, end = 3.dp, top = 6.dp, bottom = 8.dp + s.navBottom.dp),
@@ -580,12 +578,8 @@ private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
                 Icon(KbIcons.emoji, "Emoji", tint = if (s.mode == 3) INK else Color.White, modifier = Modifier.size(22.dp))
             }
         } else extras.forEach { e -> CharKey(e[0], false, Modifier.weight(1f), s, null) { svc.type(it) } }
-        PressKey(
-            Modifier.weight(if (extras.isEmpty()) 4.2f else 5.3f - extras.size), kind = 0,
-            sound = AudioManager.FX_KEYPRESS_SPACEBAR,
-            onTap = { svc.space() }
-        ) {
-            Text(languageName(s.lang), style = FN_TEXT.copy(fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.75f)), maxLines = 1)
+        SpaceKey(Modifier.weight(if (extras.isEmpty()) 4.2f else 5.3f - extras.size), s, svc) {
+            if (!s.trackpad) Text(languageName(s.lang), style = FN_TEXT.copy(fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.75f)), maxLines = 1)
         }
         PressKey(Modifier.weight(2.2f), kind = if (s.actionBlue) 2 else 1, sound = AudioManager.FX_KEYPRESS_RETURN, onTap = { svc.action() }) {
             Text(s.actionLabel, style = FN_TEXT.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -797,7 +791,21 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
     val margin = with(density) { 3.dp.toPx() }
     val cell = with(density) { 36.dp.toPx() }
 
-    fun altGeo(n: Int) = bubbleGeo(keyW, keyH, maxOf(n * maxOf(cell, keyW) + cell * 0.3f, keyW), keyX, screenW, margin)
+    /** Sonderzeichen-Leiste: das erste Zeichen steht genau über der Taste (wie am iPhone). */
+    fun altGeo(n: Int): BubbleGeo {
+        val cw = maxOf(cell, keyW)
+        val w = n * cw + cell * 0.3f
+        val wanted = (keyW - cw) / 2f - cell * 0.15f
+        val left = wanted.coerceIn(-keyX + margin, (screenW - keyX - w - margin).coerceAtLeast(-keyX + margin))
+        return BubbleGeo(left, w, keyH * 1.12f, keyH * 0.32f, keyW, keyH)
+    }
+
+    /** Welches Sonderzeichen liegt unter dem Finger? */
+    fun altAt(x: Float, n: Int): Int {
+        val g = altGeo(n)
+        val cw = (g.width - cell * 0.3f) / n
+        return ((x - g.left - cell * 0.15f) / cw).toInt().coerceIn(0, n - 1)
+    }
 
     Box(
         modifier
@@ -821,9 +829,13 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
                     altOpen = false
                     altSel = 0
                     keyFeedback(view)
+                    var lastX = down.position.x
                     val long = scope.launch {
                         delay(420)
-                        if (curAlts != null && pressed) {
+                        val a0 = curAlts
+                        if (a0 != null && pressed) {
+                            // Markierung = Zeichen unter dem Finger, damit Anzeige und Ergebnis übereinstimmen
+                            altSel = altAt(lastX, a0.size)
                             altOpen = true
                             s.altOpen = true
                             try {
@@ -840,11 +852,11 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
                             // Wischen hat übernommen
                             cancelled = true; break
                         }
+                        if (!ch.pressed) break
+                        lastX = ch.position.x
                         val a = curAlts
                         if (altOpen && a != null) {
-                            val g = altGeo(a.size)
-                            val cw = (g.width - cell * 0.3f) / a.size
-                            val sel = ((ch.position.x - g.left - cell * 0.15f) / cw).toInt().coerceIn(0, a.size - 1)
+                            val sel = altAt(ch.position.x, a.size)
                             if (sel != altSel) {
                                 altSel = sel
                                 try {
@@ -853,7 +865,6 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
                                 }
                             }
                         }
-                        if (!ch.pressed) break
                         ch.consume()
                     }
                     long.cancel()
@@ -866,7 +877,7 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, style = KEY_TEXT, maxLines = 1)
+        if (!s.trackpad) Text(label, style = KEY_TEXT, maxLines = 1)
         if (pressed && keyW > 0f) {
             val a = alts
             if (altOpen && a != null) {
@@ -899,6 +910,79 @@ private fun EmojiKey(e: String, modifier: Modifier, onClick: () -> Unit) {
     PressKey(modifier, kind = 3, onTap = onClick) {
         Text(e, style = TextStyle(fontSize = ts(26f)), maxLines = 1)
     }
+}
+
+/**
+ * Leertaste wie am iPhone: kurz tippen = Leerzeichen. Gedrückt halten oder seitlich ziehen =
+ * Tastatur wird zum Trackpad, mit dem Finger gleitet der Cursor durch den Text.
+ */
+@Composable
+private fun SpaceKey(modifier: Modifier, s: KbState, svc: QeyvacyKeyboardService, content: @Composable () -> Unit) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    var pressed by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .height(KEY_H)
+            .keyFace(0, pressed && !s.trackpad)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    keyFeedback(view, AudioManager.FX_KEYPRESS_SPACEBAR)
+                    var track = false
+                    fun startTrack() {
+                        if (track) return
+                        track = true
+                        s.trackpad = true
+                        svc.startTrackpad()
+                        try {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    val job = scope.launch {
+                        delay(380)
+                        if (pressed) startTrack()
+                    }
+                    val stepX = 9.dp.toPx()
+                    val stepY = KEY_H.toPx() * 0.9f
+                    val dragStart = 12.dp.toPx()
+                    var ax = down.position.x
+                    var ay = down.position.y
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        val p = ch.position
+                        if (!track && kotlin.math.abs(p.x - down.position.x) > dragStart) {
+                            job.cancel()
+                            startTrack()
+                            ax = p.x
+                            ay = p.y
+                        }
+                        if (track) {
+                            var moved = false
+                            while (p.x - ax > stepX) { svc.moveCursor(1, 0); ax += stepX; moved = true }
+                            while (ax - p.x > stepX) { svc.moveCursor(-1, 0); ax -= stepX; moved = true }
+                            while (p.y - ay > stepY) { svc.moveCursor(0, 1); ay += stepY; moved = true }
+                            while (ay - p.y > stepY) { svc.moveCursor(0, -1); ay -= stepY; moved = true }
+                            if (moved) {
+                                try {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                        ch.consume()
+                    }
+                    job.cancel()
+                    pressed = false
+                    if (track) s.trackpad = false else svc.space()
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) { content() }
 }
 
 /** Löschtaste: gedrückt halten löscht immer weiter. */

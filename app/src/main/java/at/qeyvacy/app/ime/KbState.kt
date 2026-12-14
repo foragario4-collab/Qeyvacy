@@ -43,6 +43,8 @@ class KbState {
     var credential by mutableStateOf<PickedCredential?>(null)
     var showCredential by mutableStateOf(false)
     var swipeEnabled by mutableStateOf(true)
+    /** Leertaste gehalten: Tastatur ist ein Trackpad für den Cursor. */
+    var trackpad by mutableStateOf(false)
     var languages by mutableStateOf(listOf("de", "en"))
     /** Tastenhöhe in dp (aus Bildschirmgröße und eingestellter Stufe). */
     var keyH by mutableFloatStateOf(45f)

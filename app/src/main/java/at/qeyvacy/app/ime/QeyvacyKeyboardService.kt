@@ -442,6 +442,23 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         refreshSuggestions()
     }
 
+    /** Leertaste gehalten: aktuelles Wort abschließen, dann Cursor bewegen. */
+    fun startTrackpad() {
+        commitComposing(autocorrect = false, trailing = "")
+        lastCorrection = null
+        state.words = emptyList()
+    }
+
+    fun moveCursor(dx: Int, dy: Int) {
+        val code = when {
+            dx > 0 -> KeyEvent.KEYCODE_DPAD_RIGHT
+            dx < 0 -> KeyEvent.KEYCODE_DPAD_LEFT
+            dy > 0 -> KeyEvent.KEYCODE_DPAD_DOWN
+            else -> KeyEvent.KEYCODE_DPAD_UP
+        }
+        sendDownUpKeyEvents(code)
+    }
+
     /** Vorschlag aus der Leiste gewählt. */
     fun pick(word: BarWord) {
         val ic = currentInputConnection ?: return
