@@ -135,6 +135,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        updateMetrics()
         configureFor(info)
         state.session++
         state.mode = 0
@@ -157,6 +158,18 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         scope.cancel()
         super.onDestroy()
+    }
+
+    /** Tastenhöhe passend zum Bildschirm, mal der eingestellten Stufe (5 Stufen). */
+    private fun updateMetrics() {
+        val dm = resources.displayMetrics
+        val hDp = dm.heightPixels / dm.density
+        val wDp = dm.widthPixels / dm.density
+        val landscape = wDp > hDp
+        val base = if (landscape) (hDp * 0.085f).coerceIn(32f, 42f) else (hDp * 0.057f).coerceIn(38f, 52f)
+        val step = Prefs.kbSize(this).coerceIn(0, SIZE_STEPS.lastIndex)
+        state.keyH = base * SIZE_STEPS[step]
+        state.fontScale = resources.configuration.fontScale.coerceIn(0.5f, 3f)
     }
 
     private fun configureFor(info: EditorInfo) {
@@ -478,7 +491,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     private fun correctionFor(typed: String): String? {
         val d = dict ?: return null
-        if (typed.length < 2 || typed.any { it.isDigit() }) return null
+        if (typed.length < 3 || typed.any { it.isDigit() }) return null
         if (d.contains(typed) || UserWords.isKnown(typed)) return null
         val best = d.suggest(typed, 4).firstOrNull { !it.completion && it.distance > 0f } ?: return null
         val limit = if (typed.length <= 4) 1.0f else 1.6f
@@ -504,12 +517,21 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         candidatesStart: Int, candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        if (composing.isNotEmpty() && (candidatesStart < 0 || newSelStart != newSelEnd || newSelStart != candidatesEnd)) {
-            // Cursor wurde woanders hingesetzt
-            currentInputConnection?.finishComposingText()
-            resetWord()
-            lastCorrection = null
-            refreshSuggestions()
+        if (composing.isNotEmpty()) {
+            val consistent = if (candidatesStart >= 0) {
+                newSelStart == newSelEnd && newSelStart == candidatesEnd
+            } else {
+                // Manche Apps melden den Bearbeitungsbereich nicht – dann am Text prüfen
+                newSelStart == newSelEnd &&
+                    currentInputConnection?.getTextBeforeCursor(composing.length, 0)?.toString() == composing.toString()
+            }
+            if (!consistent) {
+                // Cursor wurde woanders hingesetzt
+                currentInputConnection?.finishComposingText()
+                resetWord()
+                lastCorrection = null
+                refreshSuggestions()
+            }
         }
         updateShift()
     }
@@ -702,7 +724,9 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     companion object {
-        const val OVERHANG_DP = 24
+        const val OVERHANG_DP = 28
+        val SIZE_STEPS = floatArrayOf(0.84f, 0.92f, 1.0f, 1.08f, 1.16f)
+        val SIZE_NAMES = listOf("Sehr klein", "Klein", "Normal", "Groß", "Sehr groß")
         private const val CREDENTIAL_TTL_MS = 120_000L
     }
 }

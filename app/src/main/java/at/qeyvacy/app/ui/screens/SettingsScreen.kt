@@ -16,6 +16,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -89,6 +92,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     var kbSwipe by remember { mutableStateOf(Prefs.kbBool(context, "swipe")) }
     var kbLearn by remember { mutableStateOf(Prefs.kbBool(context, "learn")) }
     var confirmClearWords by remember { mutableStateOf(false) }
+    var kbSize by remember { mutableStateOf(Prefs.kbSize(context)) }
     var minutes by remember { mutableIntStateOf(Prefs.autoLockMinutes(context)) }
     var autofillActive by remember { mutableStateOf(false) }
     var minutesMenu by remember { mutableStateOf(false) }
@@ -267,6 +271,25 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                         }
                     }
                 ) { Chevron() }
+                RowDivider()
+                IconRow("Tastaturgröße", leading = { SymbolSquare("G", Glass.Graphite) }) {
+                    StepButton("−", enabled = kbSize > 0) {
+                        kbSize--
+                        Prefs.setKbSize(context, kbSize)
+                    }
+                    GText(
+                        at.qeyvacy.app.ime.QeyvacyKeyboardService.SIZE_NAMES[kbSize],
+                        size = 15.sp,
+                        color = Glass.Tertiary,
+                        maxLines = 1,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.width(84.dp)
+                    )
+                    StepButton("+", enabled = kbSize < 4) {
+                        kbSize++
+                        Prefs.setKbSize(context, kbSize)
+                    }
+                }
                 RowDivider()
                 SwitchRow("Wortvorschläge", "W", Glass.Blue, kbSuggest) {
                     kbSuggest = !kbSuggest
@@ -461,6 +484,22 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
             },
             onDismiss = { confirmForget = false }
         )
+    }
+}
+
+/** Runder Plus/Minus-Knopf für Stufen. */
+@Composable
+private fun StepButton(sym: String, enabled: Boolean, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.CircleShape
+    Box(
+        Modifier
+            .size(32.dp)
+            .clip(shape)
+            .background(Glass.Fill08, shape)
+            .then(if (enabled) Modifier.glassClick(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        GText(sym, size = 18.sp, weight = FontWeight.SemiBold, color = if (enabled) Glass.Blue else Glass.Quaternary)
     }
 }
 

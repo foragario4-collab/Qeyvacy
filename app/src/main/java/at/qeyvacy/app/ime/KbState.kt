@@ -6,6 +6,7 @@ package at.qeyvacy.app.ime
 
 import android.view.View
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -43,6 +44,9 @@ class KbState {
     var showCredential by mutableStateOf(false)
     var swipeEnabled by mutableStateOf(true)
     var languages by mutableStateOf(listOf("de", "en"))
+    /** Tastenhöhe in dp (aus Bildschirmgröße und eingestellter Stufe). */
+    var keyH by mutableFloatStateOf(45f)
+    var fontScale by mutableFloatStateOf(1f)
     /** Wird bei jedem neuen Eingabefeld hochgezählt (setzt die Tasten zurück). */
     var session by mutableIntStateOf(0)
 

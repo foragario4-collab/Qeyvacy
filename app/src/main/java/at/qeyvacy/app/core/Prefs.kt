@@ -71,6 +71,8 @@ object Prefs {
         sp(context).getBoolean("kb_$key", default)
     fun setKbBool(context: Context, key: String, value: Boolean) =
         sp(context).edit { putBoolean("kb_$key", value) }
+    fun kbSize(context: Context): Int = sp(context).getInt("kb_size", 2)
+    fun setKbSize(context: Context, value: Int) = sp(context).edit { putInt("kb_size", value) }
     fun kbLang(context: Context): String = sp(context).getString("kb_lang", "de") ?: "de"
     fun setKbLang(context: Context, value: String) = sp(context).edit { putString("kb_lang", value) }
 

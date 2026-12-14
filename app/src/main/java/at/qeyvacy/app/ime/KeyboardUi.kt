@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,18 +88,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 
-private val KEY_H = 45.dp
+/** Maße der Tastatur – passen sich dem Handy und der eingestellten Größe an. */
+internal object KbMetrics {
+    @Volatile var keyH = 45f
+    @Volatile var fontScale = 1f
+}
+
+private val KEY_H: Dp get() = KbMetrics.keyH.dp
+private val NUM_H: Dp get() = (KbMetrics.keyH * 1.16f).dp
 private val KEY_GAP = 5.dp
-private val ROW_GAP = 11.dp
-private val BAR_H = 44.dp
+private val ROW_GAP: Dp get() = (KbMetrics.keyH * 0.245f).dp
+private val BAR_H: Dp get() = (KbMetrics.keyH * 0.98f).dp
 private val KEY_RADIUS = 9.dp
 private val SEND_BLUE = Color(0xFF0A84FF)
 private val ACCENT = Color(0xFF4C9DFF)
 private val BUBBLE = Color(0xFF6E7183)
 private val INK = Color(0xFF1C1C24)
-private val KEY_TEXT = TextStyle(fontSize = 23.sp, color = Color.White)
-private val FN_TEXT = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color.White)
-private val BAR_TEXT = TextStyle(fontSize = 16.sp, color = Color.White)
+/** Schriftgröße passend zur Tastenhöhe – unabhängig von der System-Schriftgröße, damit nichts abgeschnitten wird. */
+private fun ts(v: Float) = (v * KbMetrics.keyH / 45f / KbMetrics.fontScale).sp
+private val KEY_TEXT: TextStyle get() = TextStyle(fontSize = ts(23f), color = Color.White)
+private val FN_TEXT: TextStyle get() = TextStyle(fontSize = ts(16f), fontWeight = FontWeight.Medium, color = Color.White)
+private val BAR_TEXT: TextStyle get() = TextStyle(fontSize = ts(16f), color = Color.White)
 
 private val EMOJIS = listOf(
     "😀", "😂", "😍", "🥰", "😘", "😊", "😉", "😎",
@@ -202,6 +212,14 @@ private class KeyGeo {
 
 @Composable
 fun KeyboardUi(s: KbState, svc: QeyvacyKeyboardService) {
+    KbMetrics.keyH = s.keyH
+    KbMetrics.fontScale = s.fontScale
+    // Bei neuer Größe alles neu aufbauen, damit jede Taste die neuen Maße übernimmt
+    key(s.keyH, s.fontScale) { KeyboardBody(s, svc) }
+}
+
+@Composable
+private fun KeyboardBody(s: KbState, svc: QeyvacyKeyboardService) {
     val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     Column(Modifier.fillMaxWidth()) {
         // Durchsichtiger Streifen für die Buchstaben-Blasen der obersten Reihe
@@ -343,7 +361,7 @@ private fun BarChip(icon: ImageVector, label: String, onClick: () -> Unit) {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = ACCENT, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(label, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = TextStyle(fontSize = ts(15f), fontWeight = FontWeight.Medium, color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -582,12 +600,12 @@ private fun NumberPad(s: KbState, svc: QeyvacyKeyboardService) {
         if (s.kind == FieldKind.PHONE) {
             NumKey("+", "", Modifier.weight(1f)) { svc.type("+") }
         } else {
-            PressKey(Modifier.weight(1f), height = 52.dp, kind = 2, sound = AudioManager.FX_KEYPRESS_RETURN, onTap = { svc.action() }) {
-                Text(s.actionLabel.takeIf { it != "Eingabe" } ?: "OK", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White), maxLines = 1)
+            PressKey(Modifier.weight(1f), height = NUM_H, kind = 2, sound = AudioManager.FX_KEYPRESS_RETURN, onTap = { svc.action() }) {
+                Text(s.actionLabel.takeIf { it != "Eingabe" } ?: "OK", style = TextStyle(fontSize = ts(17f), fontWeight = FontWeight.SemiBold, color = Color.White), maxLines = 1)
             }
         }
         NumKey("0", "", Modifier.weight(1f)) { svc.type("0") }
-        DeleteKey(Modifier.weight(1f), height = 52.dp) { svc.backspace() }
+        DeleteKey(Modifier.weight(1f), height = NUM_H) { svc.backspace() }
     }
 }
 
@@ -720,6 +738,30 @@ private fun Bubble(g: BubbleGeo, content: @Composable () -> Unit) {
     }
 }
 
+/** Leiste mit Sonderzeichen über der Taste: abgerundetes Rechteck mit gerader Unterkante. */
+@Composable
+private fun AltPopup(g: BubbleGeo, gap: Float, content: @Composable () -> Unit) {
+    val h = g.topH
+    Box(
+        Modifier
+            .layout { m, c ->
+                val p = m.measure(Constraints.fixed(g.width.toInt(), h.toInt()))
+                layout(c.maxWidth, c.maxHeight) { p.place(g.left.toInt(), (-h - gap).toInt()) }
+            }
+            .drawBehind {
+                val r = 12.dp.toPx()
+                drawIntoCanvas { cv ->
+                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = BUBBLE.toArgb()
+                        setShadowLayer(12f, 0f, 4f, android.graphics.Color.argb(120, 0, 0, 0))
+                    }
+                    cv.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint)
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
 /**
  * Zeichentaste: Beim Aufsetzen erscheint die Blase mit dem Buchstaben groß darüber,
  * geschrieben wird beim Loslassen. Lange drücken = Sonderzeichen; mit dem Finger seitlich auswählen.
@@ -761,7 +803,7 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
                     geo.keyWidth = keyW
                 }
             }
-            .keyFace(0, false)
+            .keyFace(0, altOpen)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -819,7 +861,7 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
             val a = alts
             if (altOpen && a != null) {
                 val g = altGeo(a.size)
-                Bubble(g) {
+                AltPopup(g, with(density) { 6.dp.toPx() }) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = with(density) { (cell * 0.15f).toDp() }),
                         verticalAlignment = Alignment.CenterVertically
@@ -830,13 +872,13 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (i == altSel) SEND_BLUE else Color.Transparent),
                                 contentAlignment = Alignment.Center
-                            ) { Text(str, style = TextStyle(fontSize = 24.sp, color = Color.White), maxLines = 1) }
+                            ) { Text(str, style = TextStyle(fontSize = ts(24f), color = Color.White), maxLines = 1) }
                         }
                     }
                 }
             } else {
                 val g = bubbleGeo(keyW, keyH, keyW * 1.5f, keyX, screenW, margin)
-                Bubble(g) { Text(label, style = TextStyle(fontSize = 36.sp, color = Color.White), maxLines = 1) }
+                Bubble(g) { Text(label, style = TextStyle(fontSize = ts(36f), color = Color.White), maxLines = 1) }
             }
         }
     }
@@ -845,7 +887,7 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
 @Composable
 private fun EmojiKey(e: String, modifier: Modifier, onClick: () -> Unit) {
     PressKey(modifier, kind = 3, onTap = onClick) {
-        Text(e, style = TextStyle(fontSize = 26.sp), maxLines = 1)
+        Text(e, style = TextStyle(fontSize = ts(26f)), maxLines = 1)
     }
 }
 
@@ -885,10 +927,10 @@ private fun DeleteKey(modifier: Modifier, height: Dp = KEY_H, onDelete: () -> Un
 
 @Composable
 private fun NumKey(label: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
-    PressKey(modifier, height = 52.dp, kind = 0, onTap = onClick) {
+    PressKey(modifier, height = NUM_H, kind = 0, onTap = onClick) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, style = TextStyle(fontSize = 25.sp, color = Color.White), maxLines = 1)
-            if (sub.isNotEmpty()) Text(sub, style = TextStyle(fontSize = 9.sp, letterSpacing = 1.5.sp, color = Color.White.copy(alpha = 0.6f)), maxLines = 1)
+            Text(label, style = TextStyle(fontSize = ts(25f), color = Color.White), maxLines = 1)
+            if (sub.isNotEmpty()) Text(sub, style = TextStyle(fontSize = ts(9f), letterSpacing = 1.5.sp, color = Color.White.copy(alpha = 0.6f)), maxLines = 1)
         }
     }
 }
