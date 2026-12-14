@@ -138,7 +138,7 @@ object Updater {
                     FileInputStream(apk).use { it.copyTo(out) }
                     session.fsync(out)
                 }
-                val intent = Intent(ACTION_INSTALL_STATUS).setPackage(context.packageName)
+                val intent = Intent(context, UpdateReceiver::class.java).setAction(ACTION_INSTALL_STATUS)
                 val pending = PendingIntent.getBroadcast(
                     context, id, intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
