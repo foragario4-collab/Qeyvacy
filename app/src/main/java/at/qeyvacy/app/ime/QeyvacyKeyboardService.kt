@@ -564,7 +564,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     private fun rememberWord(word: String, typed: String? = null) {
         val w = normalizeForLearning(word, typed)
-        if (learn) UserWords.learn(w, prevWord)
+        if (learn) UserWords.learn(w, prevWord, inDict = (dict?.knownFrequency(w) ?: -1) >= 0)
         prevWord = w
     }
 

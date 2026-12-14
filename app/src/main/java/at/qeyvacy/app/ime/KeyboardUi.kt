@@ -167,8 +167,8 @@ private object KbIcons {
             fill = SolidColor(Color.White),
         ).build()
 
-    // Das X sitzt genau in der Mitte (bei 12), die Spitze zeigt nach links
-    val backspace = stroke("backspace", "M5.5 5h11.5a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2H5.5l-4.5 -7z M9.6 9.6l4.8 4.8 M14.4 9.6l-4.8 4.8", 1.8f)
+    // Das X sitzt genau in der Mitte des Pfeil-Körpers (Körper 7…21 → Mitte 14)
+    val backspace = stroke("backspace", "M7 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2H7l-5 -7z M11.6 9.6l4.8 4.8 M16.4 9.6l-4.8 4.8", 1.8f)
     val shift = stroke("shift", "M12 4l8 8h-4v7H8v-7H4z")
     val shiftOn = filled("shiftOn", "M12 3.2l8.8 8.8h-4.3v7.5h-9v-7.5H3.2z")
     val emoji = stroke("emoji", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18z M8.5 14a4 4 0 0 0 7 0 M9 9.5h.01 M15 9.5h.01")

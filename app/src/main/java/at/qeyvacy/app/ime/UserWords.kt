@@ -25,7 +25,7 @@ object UserWords {
     private const val MAX_WORDS = 5_000
     private const val MAX_NEXT = 3_000
 
-    private class Entry(var word: String, var count: Int, var last: Long)
+    private class Entry(var word: String, var count: Int, var last: Long, var confirmed: Boolean = false)
 
     private val words = HashMap<String, Entry>()
     private val next = HashMap<String, HashMap<String, Int>>()
@@ -49,7 +49,7 @@ object UserWords {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val w = o.optString("t")
-                if (w.isNotEmpty()) words[w.lowercase()] = Entry(w, o.optInt("c"), o.optLong("l"))
+                if (w.isNotEmpty()) words[w.lowercase()] = Entry(w, o.optInt("c"), o.optLong("l"), o.optBoolean("k", false))
             }
             val nx = json.optJSONObject("n") ?: JSONObject()
             nx.keys().forEach { prev ->
@@ -64,9 +64,13 @@ object UserWords {
         }
     }
 
-    /** Ein getipptes Wort merken. [prev] = Wort davor (für Vorschläge des nächsten Worts). */
+    /**
+     * Ein getipptes Wort merken. [prev] = Wort davor (für Vorschläge des nächsten Worts).
+     * Unbekannte Wörter gelten erst als „richtig“, wenn du sie bewusst behältst ([strong]: Korrektur
+     * rückgängig gemacht oder dein Wort in der Leiste angetippt) – Tippfehler werden so nie gelernt.
+     */
     @Synchronized
-    fun learn(word: String, prev: String?, strong: Boolean = false) {
+    fun learn(word: String, prev: String?, strong: Boolean = false, inDict: Boolean = false) {
         if (!loaded || word.length < 2 || word.length > 30) return
         if (!word.all { it.isLetter() || it == '\'' || it == '-' }) return
         val k = word.lowercase()
@@ -74,7 +78,8 @@ object UserWords {
         e.count += if (strong) 2 else 1
         e.last = System.currentTimeMillis()
         e.word = word
-        if (prev != null && prev.length in 1..30) {
+        if (strong || inDict) e.confirmed = true
+        if (prev != null && prev.length in 1..30 && e.confirmed) {
             val m = next.getOrPut(prev.lowercase()) { HashMap() }
             m[word] = (m[word] ?: 0) + 1
         }
@@ -84,10 +89,10 @@ object UserWords {
 
     /** Wort zählt als „bekannt“ (wird nicht mehr wegkorrigiert). */
     @Synchronized
-    fun isKnown(word: String): Boolean = (words[word.lowercase()]?.count ?: 0) >= 2
+    fun isKnown(word: String): Boolean = words[word.lowercase()]?.confirmed == true
 
     @Synchronized
-    fun knownWords(): List<String> = words.values.filter { it.count >= 2 }.map { it.word }
+    fun knownWords(): List<String> = words.values.filter { it.confirmed }.map { it.word }
 
     @Synchronized
     fun count(word: String): Int = words[word.lowercase()]?.count ?: 0
@@ -97,7 +102,7 @@ object UserWords {
         val p = prefix.lowercase()
         if (p.isEmpty()) return emptyList()
         return words.entries.asSequence()
-            .filter { it.key.startsWith(p) && it.value.count >= 2 }
+            .filter { it.key.startsWith(p) && it.value.confirmed }
             .sortedByDescending { it.value.count }
             .take(limit)
             .map { Candidate(it.value.word, 120f + it.value.count * 8f, 0f, completion = it.key.length > p.length) }
@@ -136,7 +141,7 @@ object UserWords {
         if (!loaded || !dirty) return
         try {
             val arr = JSONArray()
-            words.values.forEach { e -> arr.put(JSONObject().put("t", e.word).put("c", e.count).put("l", e.last)) }
+            words.values.forEach { e -> arr.put(JSONObject().put("t", e.word).put("c", e.count).put("l", e.last).put("k", e.confirmed)) }
             val nx = JSONObject()
             next.forEach { (p, m) ->
                 val o = JSONObject()
