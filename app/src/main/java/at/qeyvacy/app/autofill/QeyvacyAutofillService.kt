@@ -67,7 +67,17 @@ class QeyvacyAutofillService : AutofillService() {
                 PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE
             )
 
-            val label = if (Vault.isUnlocked) "Qeyvacy – Konto wählen" else getString(R.string.autofill_locked)
+            // Offen und genau ein passendes Konto: gleich mit Namen anzeigen (wie am iPhone)
+            val single = if (Vault.isUnlocked) try {
+                Matching.candidates(Requester.build(this, callerPackage, parsed.webDomain, parsed.webScheme)).singleOrNull()
+            } catch (_: Exception) {
+                null
+            } else null
+            val label = when {
+                single != null -> listOf(single.title, single.username).filter { it.isNotBlank() }.joinToString(" – ")
+                Vault.isUnlocked -> "Qeyvacy – Konto wählen"
+                else -> getString(R.string.autofill_locked)
+            }
             val views = RemoteViews(packageName, R.layout.autofill_item).apply {
                 setTextViewText(R.id.autofill_text, label)
             }
@@ -98,7 +108,7 @@ class QeyvacyAutofillService : AutofillService() {
         if (!UiVersions.getVersions(spec.style).contains(UiVersions.INLINE_UI_VERSION_1)) return null
         return try {
             var title = "Qeyvacy"
-            var subtitle = if (Vault.isUnlocked) "Konto wählen" else "Entsperren"
+            var subtitle = if (Vault.isUnlocked) "Konto wählen" else "Mit Fingerabdruck anmelden"
             if (Vault.isUnlocked) {
                 val requester = Requester.build(this, pkg, webDomain, webScheme)
                 val found = Matching.candidates(requester)

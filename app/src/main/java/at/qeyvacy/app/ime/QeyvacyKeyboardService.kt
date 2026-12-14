@@ -166,6 +166,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         state.showCredential = c != null && c.packageName == info.packageName && System.currentTimeMillis() < c.until
         updateShift()
         refreshSuggestions()
+        maybeAutoFill(info)
     }
 
     override fun onFinishInput() {
@@ -798,17 +799,47 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
+    /** Automatisches Einfügen nach der Kontowahl: 1 = Name, dann weiter zum Passwort; 2 = wartet aufs Passwortfeld */
+    private var autoFill = 0
+    private var autoFillUntil = 0L
+
     fun setCredential(c: PickedCredential) {
         clearCredential()
         state.credential = c
         state.showCredential = true
+        autoFill = 1
+        autoFillUntil = System.currentTimeMillis() + 20_000L
         clearCredentialJob = scope.launch {
             delay(CREDENTIAL_TTL_MS)
             clearCredential()
         }
     }
 
+    /**
+     * Nach der Kontowahl füllt die Tastatur selbst aus: im Namensfeld den Namen, dann weiter
+     * zum Passwortfeld und dort das Passwort – ohne Zwischenablage.
+     */
+    private fun maybeAutoFill(info: EditorInfo) {
+        val c = state.credential ?: return
+        if (autoFill == 0 || System.currentTimeMillis() > autoFillUntil || info.packageName != c.packageName) return
+        scope.launch {
+            delay(150)
+            val ic = currentInputConnection ?: return@launch
+            val empty = ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getTextAfterCursor(1, 0).isNullOrEmpty()
+            if (state.kind == FieldKind.PASSWORD) {
+                if (empty) ic.commitText(String(c.password), 1)
+                autoFill = 0
+                state.showCredential = false
+            } else if (autoFill == 1) {
+                if (empty && c.username.isNotEmpty()) ic.commitText(c.username, 1)
+                autoFill = 2
+                ic.performEditorAction(EditorInfo.IME_ACTION_NEXT)
+            }
+        }
+    }
+
     fun clearCredential() {
+        autoFill = 0
         clearCredentialJob?.cancel()
         state.credential?.password?.fill('\u0000')
         state.credential = null

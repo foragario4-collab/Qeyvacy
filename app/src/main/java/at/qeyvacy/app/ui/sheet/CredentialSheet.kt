@@ -100,14 +100,17 @@ fun CredentialSheet(
     title: String = "Bei $targetName anmelden?",
     untrustedHint: String? = null,
     allowOtherAccounts: Boolean = true,
-    otherFilter: (EntryItem) -> Boolean = { it.hasPassword }
+    otherFilter: (EntryItem) -> Boolean = { it.hasPassword },
+    /** Schnell wie am iPhone: nur der Fingerabdruck-Dialog des Systems, Blatt nur wenn gewählt werden muss. */
+    express: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     var unlocked by remember { mutableStateOf(Vault.isUnlocked) }
     var authorized by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf(Phase.MAIN) }
     var list by remember { mutableStateOf(if (Vault.isUnlocked) sortByRecent(activity, candidates()) else emptyList()) }
-    var selected by remember { mutableStateOf(list.firstOrNull()) }
+    // Mehrere passende Konten im Schnellmodus: erst wählen lassen, nicht einfach das erste nehmen
+    var selected by remember { mutableStateOf(if (express && list.size > 1) null else list.firstOrNull()) }
     var manual by remember { mutableStateOf(false) }
     var needPassword by remember {
         mutableStateOf(
@@ -166,7 +169,7 @@ fun CredentialSheet(
             phase = Phase.BUSY
             when (val r = QuickUnlock.authorize(activity, title, targetName)) {
                 QuickUnlock.Result.Ok -> afterAuthorized()
-                QuickUnlock.Result.Cancelled -> phase = previous
+                QuickUnlock.Result.Cancelled -> if (express && previous != Phase.PICK) onClose() else phase = previous
                 is QuickUnlock.Result.NeedPassword -> {
                     needPassword = true
                     error = r.message
@@ -202,7 +205,12 @@ fun CredentialSheet(
     LaunchedEffect(Unit) {
         if (unlocked && list.isNotEmpty() && QuickUnlock.biometricReady(activity)) authorize()
         else if (!unlocked && Prefs.bioEnabled(activity) && QuickUnlock.biometricReady(activity)) authorize()
+        else if (express && unlocked) phase = Phase.PICK
     }
+
+    // Im Schnellmodus bleibt das Fenster unsichtbar, solange nur der Fingerabdruck läuft
+    val sheetVisible = !express || phase == Phase.PICK || needPassword || error != null
+    if (!sheetVisible) return
 
     Box(
         Modifier
@@ -277,7 +285,8 @@ fun CredentialSheet(
                         query = query,
                         onQuery = { query = it },
                         subtitleFor = subtitleFor,
-                        hint = untrustedHint
+                        hint = untrustedHint,
+                        nameHint = targetName
                     ) { item, isManual ->
                         selected = item
                         manual = isManual
@@ -444,14 +453,21 @@ private fun PickList(
     onQuery: (String) -> Unit,
     subtitleFor: (EntryItem) -> String,
     hint: String?,
+    nameHint: String = "",
     onPick: (EntryItem, Boolean) -> Unit
 ) {
     val matches = unlockedList
     val others = if (allowOther) {
         val q = query.trim().lowercase()
+        val target = nameHint.trim().lowercase()
         Vault.entries.value
             .filter { e -> otherFilter(e) && matches.none { it.id == e.id } }
             .filter { q.isEmpty() || it.title.lowercase().contains(q) || it.username.lowercase().contains(q) || it.host?.contains(q) == true }
+            // Einträge, deren Name zur App passt (z. B. „N26“), stehen ganz oben
+            .sortedByDescending { e ->
+                val t = e.title.lowercase()
+                target.isNotEmpty() && (t.contains(target) || target.contains(t))
+            }
     } else emptyList()
 
     GText("Konto wählen", size = 20.sp, weight = FontWeight.Bold)

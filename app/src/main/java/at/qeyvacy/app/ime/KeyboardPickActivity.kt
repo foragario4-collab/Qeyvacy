@@ -19,7 +19,6 @@ import at.qeyvacy.app.core.Prefs
 import at.qeyvacy.app.core.Requester
 import at.qeyvacy.app.core.Vault
 import at.qeyvacy.app.ui.sheet.CredentialSheet
-import at.qeyvacy.app.ui.sheet.SheetHost
 
 /**
  * Kontoauswahl aus der Tastatur: gleiches Glas-Fenster wie beim Ausfüllen, mit Fingerabdruck.
@@ -37,7 +36,6 @@ class KeyboardPickActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
-        SheetHost.applyWindowBlur(this)
         QeyvacyApp.checkAutoLock(this)
 
         val pkg = intent.getStringExtra(EXTRA_PACKAGE)
@@ -59,7 +57,8 @@ class KeyboardPickActivity : FragmentActivity() {
                 untrustedHint = if (browser) "Die Tastatur sieht die Website nicht – bitte das richtige Konto bewusst wählen." else null,
                 candidates = { if (browser) emptyList() else Matching.candidates(requester) },
                 onChosen = { item, linked -> chosen(item, linked) },
-                onClose = { finish() }
+                onClose = { finish() },
+                express = true
             )
         }
     }

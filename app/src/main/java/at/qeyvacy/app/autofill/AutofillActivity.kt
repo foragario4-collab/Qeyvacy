@@ -30,7 +30,6 @@ import at.qeyvacy.app.core.Requester
 import at.qeyvacy.app.core.SecureClipboard
 import at.qeyvacy.app.core.Vault
 import at.qeyvacy.app.ui.sheet.CredentialSheet
-import at.qeyvacy.app.ui.sheet.SheetHost
 
 class AutofillActivity : FragmentActivity() {
 
@@ -45,7 +44,6 @@ class AutofillActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
-        SheetHost.applyWindowBlur(this)
         QeyvacyApp.checkAutoLock(this)
 
         val pkg = intent.getStringExtra(EXTRA_PACKAGE)
@@ -77,7 +75,8 @@ class AutofillActivity : FragmentActivity() {
                 onClose = {
                     setResult(RESULT_CANCELED)
                     finish()
-                }
+                },
+                express = true
             )
         }
     }
