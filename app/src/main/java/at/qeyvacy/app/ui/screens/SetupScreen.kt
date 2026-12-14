@@ -68,13 +68,21 @@ fun SetupScreen(@Suppress("UNUSED_PARAMETER") activity: FragmentActivity) {
     var error by remember { mutableStateOf<String?>(null) }
 
     val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) Vault.rememberFile(uri)
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                Vault.importFile(uri)
+            } catch (e: Exception) {
+                error = e.message ?: "Datei konnte nicht übernommen werden."
+            } finally {
+                busy = false
+            }
+        }
     }
 
-    val createFile = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun createVault() {
         busy = true
         error = null
         val chars = pw1.toCharArray()
@@ -84,7 +92,7 @@ fun SetupScreen(@Suppress("UNUSED_PARAMETER") activity: FragmentActivity) {
         }
         scope.launch {
             try {
-                Vault.create(uri, chars)
+                Vault.create(chars)
                 pw1 = ""
                 pw2 = ""
             } catch (e: Exception) {
@@ -116,7 +124,7 @@ fun SetupScreen(@Suppress("UNUSED_PARAMETER") activity: FragmentActivity) {
                 modifier = Modifier.padding(top = 22.dp, bottom = 6.dp)
             )
             GText(
-                "Deine Passwörter bleiben offline auf diesem Handy –\nin einer KeePass-Datei, die nur du öffnen kannst.",
+                "Deine Passwörter bleiben offline in der App –\nverschlüsselt im KeePass-Format, nur für dich.",
                 size = 15.sp,
                 color = Glass.Secondary,
                 textAlign = TextAlign.Center,
@@ -126,9 +134,10 @@ fun SetupScreen(@Suppress("UNUSED_PARAMETER") activity: FragmentActivity) {
             Spacer(Modifier.height(48.dp))
 
             if (!creating) {
-                PrimaryButton("Neuen Tresor anlegen") { creating = true }
+                ErrorText(error, Modifier.padding(bottom = 12.dp))
+                PrimaryButton("Neuen Tresor anlegen", enabled = !busy) { creating = true; error = null }
                 Spacer(Modifier.height(12.dp))
-                GlassButton("Vorhandene Datei öffnen") { openFile.launch(arrayOf("*/*")) }
+                GlassButton("Vorhandene Datei übernehmen") { if (!busy) openFile.launch(arrayOf("*/*")) }
             } else {
                 val strength = PasswordTools.strength(pw1)
                 PasswordBox(pw1, { pw1 = it; error = null }, "Master-Passwort", ImeAction.Next)
@@ -149,13 +158,13 @@ fun SetupScreen(@Suppress("UNUSED_PARAMETER") activity: FragmentActivity) {
                 Spacer(Modifier.height(20.dp))
                 ErrorText(error, Modifier.padding(bottom = 12.dp))
                 PrimaryButton(
-                    if (busy) "Tresor wird angelegt …" else "Datei speichern & anlegen",
+                    if (busy) "Tresor wird angelegt …" else "Tresor anlegen",
                     enabled = !busy
                 ) {
                     when {
                         pw1.length < 10 -> error = "Das Master-Passwort braucht mindestens 10 Zeichen."
                         pw1 != pw2 -> error = "Die beiden Passwörter stimmen nicht überein."
-                        else -> createFile.launch("Tresor.kdbx")
+                        else -> createVault()
                     }
                 }
                 Spacer(Modifier.height(12.dp))

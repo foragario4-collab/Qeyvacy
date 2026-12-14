@@ -8,7 +8,8 @@ App-ID: `at.qeyvacy.app` · Mindestens Android 14 · Lizenz: GPL v3
 
 ## Funktionen
 
-- KeePass-Datei (.kdbx) öffnen oder neu anlegen
+- Tresor im privaten Speicher der App (kann nicht versehentlich verschoben oder gelöscht werden), vorhandene `.kdbx` übernehmen, Sicherung als `.kdbx` exportieren
+- Vorlagen-Gruppe aus KeePassDX (E-Mail, Bank …) wird ausgeblendet
 - Liste, Suche, Filter (Alle, Passkeys, Codes, Sicherheit)
 - Eintrag ansehen, bearbeiten, löschen (Papierkorb), Gruppen
 - Passwort-Generator (SecureRandom)
@@ -53,7 +54,7 @@ Ohne Secrets wird nur eine unsignierte Test-APK gebaut (nicht installierbar, kei
 
 ## Einrichten am Handy
 
-1. APK installieren und öffnen, Tresor anlegen oder vorhandene `.kdbx` wählen.
+1. APK installieren und öffnen, Tresor anlegen oder vorhandene `.kdbx` übernehmen. Ab und zu unter Einstellungen → „Sicherung exportieren“ eine Kopie sichern – beim Deinstallieren wird der Tresor gelöscht.
 2. Fingerabdruck aktivieren (wird nach dem ersten Entsperren angeboten).
 3. Einstellungen → Autofill-Dienst → Qeyvacy wählen.
 4. Einstellungen → Passkeys → in den System-Einstellungen Qeyvacy als Anbieter aktivieren.

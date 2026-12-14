@@ -110,11 +110,18 @@ fun UnlockScreen(activity: FragmentActivity) {
     val bioReady = remember { Prefs.bioEnabled(context) && BiometricKey.isAvailable(context) }
     var bioAvailable by remember { mutableStateOf(bioReady) }
 
+    var confirmImport by remember { mutableStateOf(false) }
     val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
-            Vault.rememberFile(uri)
             error = null
             password = ""
+            scope.launch {
+                try {
+                    Vault.importFile(uri)
+                } catch (e: Exception) {
+                    error = e.message ?: "Datei konnte nicht übernommen werden."
+                }
+            }
         }
     }
 
@@ -277,12 +284,27 @@ fun UnlockScreen(activity: FragmentActivity) {
                     .padding(top = 16.dp)
                     .height(32.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .glassClick { openFile.launch(arrayOf("*/*")) }
+                    .glassClick { if (Vault.isInternal()) confirmImport = true else openFile.launch(arrayOf("*/*")) }
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                GText("Andere Datei öffnen", size = 15.sp, weight = FontWeight.Medium, color = Glass.Blue)
+                GText("Andere Datei übernehmen", size = 15.sp, weight = FontWeight.Medium, color = Glass.Blue)
             }
         }
+    }
+
+    if (confirmImport) {
+        GlassDialog(
+            title = "Tresor ersetzen?",
+            text = "Die gewählte Datei ersetzt den Tresor in der App. Exportiere vorher eine Sicherung, falls du den jetzigen noch brauchst.",
+            confirm = "Datei wählen",
+            dismiss = "Abbrechen",
+            destructive = true,
+            onConfirm = {
+                confirmImport = false
+                openFile.launch(arrayOf("*/*"))
+            },
+            onDismiss = { confirmImport = false }
+        )
     }
 }

@@ -33,6 +33,7 @@ object Prefs {
     private const val KEY_COPY_OTP = "copy_otp_after_fill"
     private const val KEY_RECENT = "recent_entries"
     private const val KEY_BIO_ASKED = "bio_asked"
+    private const val KEY_LAST_BACKUP = "last_backup"
 
     private fun sp(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -61,6 +62,9 @@ object Prefs {
             putBoolean(KEY_BIO_STRONGBOX, strongBox)
         }
     }
+
+    fun lastBackup(context: Context): Long = sp(context).getLong(KEY_LAST_BACKUP, 0L)
+    fun setLastBackup(context: Context, time: Long) = sp(context).edit { putLong(KEY_LAST_BACKUP, time) }
 
     fun bioAsked(context: Context): Boolean = sp(context).getBoolean(KEY_BIO_ASKED, false)
     fun setBioAsked(context: Context) = sp(context).edit { putBoolean(KEY_BIO_ASKED, true) }

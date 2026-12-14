@@ -102,8 +102,35 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
         }
     }
 
+    var internal by remember { mutableStateOf(Vault.isInternal()) }
+    var lastBackup by remember { mutableStateOf(Prefs.lastBackup(context)) }
+    var confirmImport by remember { mutableStateOf(false) }
+    var confirmMove by remember { mutableStateOf(false) }
+    fun toast(text: String) =
+        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+
     val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) Vault.rememberFile(uri)
+        if (uri != null) scope.launch {
+            try {
+                Vault.importFile(uri)
+            } catch (e: Exception) {
+                toast(e.message ?: "Datei konnte nicht übernommen werden.")
+            }
+        }
+    }
+
+    val exportFile = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            try {
+                Vault.exportTo(uri)
+                lastBackup = Prefs.lastBackup(context)
+                toast("Sicherung gespeichert")
+            } catch (e: Exception) {
+                toast(e.message ?: "Sicherung fehlgeschlagen.")
+            }
+        }
     }
 
     GlassBackground(blobs = {
@@ -178,9 +205,28 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
             }
 
             Section("Tresor-Datei") {
-                ValueRow("Speicherort", "D", Color(0xFF2BB673), Vault.fileName()) {
-                    openFile.launch(arrayOf("*/*"))
+                ValueRow(
+                    "Speicherort", "D", Color(0xFF2BB673),
+                    if (internal) "In der App" else Vault.fileName(),
+                    showChevron = !internal
+                ) {
+                    if (!internal) confirmMove = true
                 }
+                RowDivider()
+                ValueRow(
+                    "Sicherung exportieren", "S", Glass.Blue,
+                    if (lastBackup > 0L) java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.GERMANY)
+                        .format(java.util.Date(lastBackup)) else "Noch nie"
+                ) {
+                    val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
+                    exportFile.launch("Qeyvacy-Sicherung-$date.kdbx")
+                }
+                RowDivider()
+                IconRow(
+                    "Andere Datei übernehmen",
+                    leading = { SymbolSquare("↓", Glass.Orange) },
+                    onClick = { confirmImport = true }
+                ) { Chevron() }
                 RowDivider()
                 IconRow(
                     "Jetzt sperren",
@@ -188,6 +234,15 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                     onClick = { Vault.lock() }
                 ) {}
             }
+
+            GText(
+                "Der Tresor liegt geschützt im privaten Speicher der App und kann nicht versehentlich verschoben oder gelöscht werden. " +
+                    "Beim Deinstallieren wird er mit gelöscht – exportiere darum ab und zu eine Sicherung.",
+                size = 13.sp,
+                color = Glass.Tertiary,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
 
             Section("Darstellung") {
                 ValueRow("Design", "G", Glass.Blue, "Glass", showChevron = false) {}
@@ -208,12 +263,14 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 }
                 RowDivider()
                 ValueRow("Lizenz & Quellen", "i", Glass.Graphite, "GPL v3", onClick = onLicense)
-                RowDivider()
-                IconRow(
-                    "Datei vergessen",
-                    leading = { SymbolSquare("×", Glass.Red) },
-                    onClick = { confirmForget = true }
-                ) {}
+                if (!internal) {
+                    RowDivider()
+                    IconRow(
+                        "Datei vergessen",
+                        leading = { SymbolSquare("×", Glass.Red) },
+                        onClick = { confirmForget = true }
+                    ) {}
+                }
             }
         }
     }
@@ -236,6 +293,43 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 }
             },
             onDismiss = { askPassword = false }
+        )
+    }
+
+    if (confirmImport) {
+        GlassDialog(
+            title = "Tresor ersetzen?",
+            text = "Die gewählte .kdbx-Datei wird in die App übernommen und ersetzt den jetzigen Tresor. Exportiere vorher eine Sicherung, falls du ihn noch brauchst.",
+            confirm = "Datei wählen",
+            dismiss = "Abbrechen",
+            destructive = true,
+            onConfirm = {
+                confirmImport = false
+                openFile.launch(arrayOf("*/*"))
+            },
+            onDismiss = { confirmImport = false }
+        )
+    }
+
+    if (confirmMove) {
+        GlassDialog(
+            title = "In die App übernehmen?",
+            text = "Der Tresor wird in den privaten Speicher der App kopiert. Die bisherige Datei bleibt als Sicherung liegen.",
+            confirm = "Übernehmen",
+            dismiss = "Abbrechen",
+            onConfirm = {
+                confirmMove = false
+                scope.launch {
+                    try {
+                        Vault.moveIntoApp()
+                        internal = Vault.isInternal()
+                        toast("Tresor ist jetzt in der App")
+                    } catch (e: Exception) {
+                        toast(e.message ?: "Übernehmen fehlgeschlagen.")
+                    }
+                }
+            },
+            onDismiss = { confirmMove = false }
         )
     }
 

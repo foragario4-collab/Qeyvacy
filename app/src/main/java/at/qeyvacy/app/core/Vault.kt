@@ -34,6 +34,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
@@ -84,7 +87,8 @@ object Vault {
     private lateinit var appContext: Context
     private val mutex = Mutex()
     private var database: DatabaseInfo? = null
-    private var fileUri: Uri? = null
+    /** Aktuell geöffnete Datei: [INTERNAL] (in der App) oder eine content://-Adresse. */
+    private var target: String? = null
 
     private val _state = MutableStateFlow<VaultState>(VaultState.NoFile)
     val state: StateFlow<VaultState> = _state.asStateFlow()
@@ -108,7 +112,134 @@ object Vault {
         lastActivity = System.currentTimeMillis()
     }
 
-    fun fileName(): String = Prefs.fileName(appContext) ?: "Tresor.kdbx"
+    /** Kennzeichen für den Tresor im privaten App-Speicher. */
+    const val INTERNAL = "internal"
+
+    private fun vaultDir(): File = File(appContext.filesDir, "vault").apply { mkdirs() }
+    private fun internalFile(): File = File(vaultDir(), "tresor.kdbx")
+
+    /** Liegt der Tresor sicher im privaten Speicher der App? */
+    fun isInternal(): Boolean = Prefs.fileUri(appContext) == INTERNAL
+
+    fun fileName(): String =
+        if (isInternal()) "Tresor.kdbx" else Prefs.fileName(appContext) ?: "Tresor.kdbx"
+
+    private fun openInput(t: String): InputStream =
+        if (t == INTERNAL) FileInputStream(internalFile())
+        else appContext.contentResolver.openInputStream(Uri.parse(t))
+            ?: throw VaultException("Die Tresor-Datei kann nicht geöffnet werden.")
+
+    /** Schreibt den Tresor; in der App zuerst in eine Zwischendatei, dann austauschen (mit Sicherheitskopie). */
+    private fun saveTo(db: DatabaseInfo, t: String, credential: MasterCredential?) {
+        val cache = File(appContext.cacheDir, "save.tmp")
+        if (t == INTERNAL) {
+            val tmp = File(vaultDir(), "tresor.kdbx.tmp")
+            db.saveData(
+                cacheFile = cache,
+                databaseOutputStream = { FileOutputStream(tmp) },
+                masterCredential = credential,
+                challengeResponseRetriever = noHardwareKey,
+                limits = limits()
+            )
+            replaceInternal(tmp)
+        } else {
+            db.saveData(
+                cacheFile = cache,
+                databaseOutputStream = { openOutput(Uri.parse(t)) },
+                masterCredential = credential,
+                challengeResponseRetriever = noHardwareKey,
+                limits = limits()
+            )
+        }
+    }
+
+    private fun replaceInternal(newFile: File) {
+        val file = internalFile()
+        if (file.exists()) file.copyTo(File(vaultDir(), "tresor.kdbx.bak"), overwrite = true)
+        if (!newFile.renameTo(file)) {
+            newFile.copyTo(file, overwrite = true)
+            newFile.delete()
+        }
+    }
+
+    /** Prüft die KeePass-Kennung am Dateianfang (KDBX 3/4 und alte KDB). */
+    private fun looksLikeKeePass(file: File): Boolean {
+        val head = ByteArray(8)
+        val n = FileInputStream(file).use { it.read(head) }
+        if (n < 8) return false
+        val sig1 = (head[0].toInt() and 0xFF) or ((head[1].toInt() and 0xFF) shl 8) or
+                ((head[2].toInt() and 0xFF) shl 16) or ((head[3].toInt() and 0xFF) shl 24)
+        return sig1 == 0x9AA2D903.toInt()
+    }
+
+    /**
+     * Kopiert eine .kdbx-Datei in den privaten Speicher der App. Die Originaldatei bleibt unverändert.
+     * Ein vorhandener Tresor in der App wird ersetzt (eine Sicherheitskopie bleibt intern erhalten).
+     */
+    suspend fun importFile(uri: Uri) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val tmp = File(vaultDir(), "import.tmp")
+            try {
+                val input = appContext.contentResolver.openInputStream(uri)
+                    ?: throw VaultException("Die Datei kann nicht gelesen werden.")
+                input.use { inp -> FileOutputStream(tmp).use { out -> inp.copyTo(out) } }
+                if (!looksLikeKeePass(tmp)) throw VaultException("Das ist keine KeePass-Datei (.kdbx).")
+                closeInternal()
+                replaceInternal(tmp)
+                Prefs.setFile(appContext, INTERNAL, displayName(uri))
+                lock()
+                _state.value = VaultState.Locked
+            } catch (e: Exception) {
+                tmp.delete()
+                throw mapError(e)
+            }
+        }
+    }
+
+    /**
+     * Kopiert eine bisher extern verknüpfte Datei in die App und arbeitet ab dann nur noch mit der Kopie.
+     * Die externe Datei bleibt als alte Sicherung liegen.
+     */
+    private fun adoptIntoApp(t: String) {
+        if (t == INTERNAL) return
+        val tmp = File(vaultDir(), "import.tmp")
+        try {
+            openInput(t).use { inp -> FileOutputStream(tmp).use { out -> inp.copyTo(out) } }
+            if (!looksLikeKeePass(tmp)) throw VaultException("Das ist keine KeePass-Datei (.kdbx).")
+            replaceInternal(tmp)
+            Prefs.setFile(appContext, INTERNAL, "Tresor.kdbx")
+            if (database != null) target = INTERNAL
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
+    }
+
+    /** Übernimmt eine bisher extern verknüpfte Datei in die App. */
+    suspend fun moveIntoApp() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val t = target ?: Prefs.fileUri(appContext) ?: throw VaultException("Keine Tresor-Datei.")
+            try {
+                adoptIntoApp(t)
+            } catch (e: Exception) {
+                throw mapError(e)
+            }
+        }
+    }
+
+    /** Speichert eine Sicherungskopie (verschlüsselte .kdbx-Datei) an einem frei gewählten Ort. */
+    suspend fun exportTo(uri: Uri) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val t = target ?: Prefs.fileUri(appContext) ?: throw VaultException("Kein Tresor vorhanden.")
+            try {
+                val out = openOutput(uri) ?: throw VaultException("Sicherung kann nicht gespeichert werden.")
+                out.use { o -> openInput(t).use { it.copyTo(o) } }
+                Prefs.setLastBackup(appContext, System.currentTimeMillis())
+            } catch (e: Exception) {
+                throw mapError(e)
+            }
+        }
+    }
 
     // ------------------------------------------------------------------
     // Datei öffnen / anlegen / sperren
@@ -148,16 +279,15 @@ object Vault {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "Tresor.kdbx"
     }
 
-    /** Legt einen neuen, leeren Tresor mit starken Argon2id-Werten an. */
-    suspend fun create(uri: Uri, password: CharArray) = withContext(Dispatchers.IO) {
+    /** Legt einen neuen, leeren Tresor im privaten App-Speicher an (starke Argon2id-Werte). */
+    suspend fun create(password: CharArray) = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (password.isEmpty()) throw VaultException("Bitte ein Master-Passwort eingeben.")
             closeInternal()
-            rememberFileQuiet(uri)
             val db = DatabaseInfo()
             val credential = MasterCredential(password)
             try {
-                db.createData(displayName(uri).removeSuffix(".kdbx"), ROOT_NAME, null)
+                db.createData("Tresor", ROOT_NAME, null)
                 db.encryptionAlgorithm = EncryptionAlgorithm.ChaCha20
                 val engine = KdfFactory.argon2idKdf
                 db.kdfEngine = engine
@@ -165,17 +295,11 @@ object Vault {
                 engine.randomize()
                 configureStrongArgon2(engine)
                 db.checkVersion()
-                db.saveData(
-                    cacheFile = File(appContext.cacheDir, "create.tmp"),
-                    databaseOutputStream = { openOutput(uri) },
-                    masterCredential = credential,
-                    challengeResponseRetriever = noHardwareKey,
-                    limits = limits()
-                )
+                saveTo(db, INTERNAL, credential)
                 db.loaded = true
                 database = db
-                fileUri = uri
-                Prefs.setFile(appContext, uri.toString(), displayName(uri))
+                target = INTERNAL
+                Prefs.setFile(appContext, INTERNAL, "Tresor.kdbx")
                 touch()
                 refreshInternal()
                 _state.value = VaultState.Unlocked
@@ -210,7 +334,7 @@ object Vault {
      */
     suspend fun open(password: CharArray) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val uri = Prefs.fileUri(appContext)?.let(Uri::parse)
+            val t = Prefs.fileUri(appContext)
                 ?: throw VaultException("Keine Tresor-Datei gewählt.")
             closeInternal()
             val attempts: List<CharArray?> = if (password.isEmpty()) listOf(null, CharArray(0)) else listOf(password)
@@ -219,8 +343,7 @@ object Vault {
                 val db = DatabaseInfo()
                 val credential = MasterCredential(attempt)
                 try {
-                    val input = appContext.contentResolver.openInputStream(uri)
-                        ?: throw VaultException("Die Tresor-Datei kann nicht geöffnet werden.")
+                    val input = openInput(t)
                     input.use { stream ->
                         db.loadData(
                             databaseStream = stream,
@@ -235,7 +358,14 @@ object Vault {
                         )
                     }
                     database = db
-                    fileUri = uri
+                    target = t
+                    // Alte, extern verknüpfte Datei automatisch in die App übernehmen
+                    if (t != INTERNAL) {
+                        try {
+                            adoptIntoApp(t)
+                        } catch (_: Exception) {
+                        }
+                    }
                     touch()
                     refreshInternal()
                     _state.value = VaultState.Unlocked
@@ -259,7 +389,7 @@ object Vault {
     fun lock() {
         val db = database
         database = null
-        fileUri = null
+        target = null
         _entries.value = emptyList()
         try {
             db?.clearAndClose(binaryDir())
@@ -299,6 +429,7 @@ object Vault {
     }
 
     fun forgetFile() {
+        if (isInternal()) return
         lock()
         Prefs.setFile(appContext, null, null)
         BiometricKey.disable(appContext)
@@ -350,8 +481,10 @@ object Vault {
         val db = database ?: return emptyList()
         val root = db.rootGroup ?: return emptyList()
         val list = mutableListOf<GroupRef>()
+        val templatesId = db.templatesGroup?.nodeIdKDBX?.id
         fun walk(group: Group, path: String) {
             if (db.isRecycleBinEnabled && db.groupIsInRecycleBin(group)) return
+            if (templatesId != null && group.nodeIdKDBX.id == templatesId) return
             list.add(GroupRef(group.nodeIdKDBX.id, path))
             group.getChildGroups().forEach { child ->
                 walk(child, if (group.nodeIdKDBX.id == root.nodeIdKDBX.id) child.title else "$path / ${child.title}")
@@ -433,15 +566,9 @@ object Vault {
     }
 
     private fun saveInternal(db: DatabaseInfo) {
-        val uri = fileUri ?: throw VaultException("Keine Tresor-Datei.")
+        val t = target ?: throw VaultException("Keine Tresor-Datei.")
         try {
-            db.saveData(
-                cacheFile = File(appContext.cacheDir, "save.tmp"),
-                databaseOutputStream = { openOutput(uri) },
-                masterCredential = null,
-                challengeResponseRetriever = noHardwareKey,
-                limits = limits()
-            )
+            saveTo(db, t, null)
         } catch (e: Exception) {
             throw mapError(e)
         }
@@ -463,8 +590,11 @@ object Vault {
             return
         }
         val infos = mutableListOf<EntryInfo>()
+        // Vorlagen-Gruppe (z. B. aus KeePassDX: E-Mail, Bank, WLAN …) nicht als Einträge zeigen
+        val templatesId = db.templatesGroup?.nodeIdKDBX?.id
         fun walk(group: Group) {
             if (db.isRecycleBinEnabled && db.groupIsInRecycleBin(group)) return
+            if (templatesId != null && group.nodeIdKDBX.id == templatesId) return
             group.getChildEntries().forEach { entry ->
                 try {
                     infos.add(db.getEntryInfoFrom(entry))
