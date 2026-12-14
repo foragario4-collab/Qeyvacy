@@ -20,7 +20,7 @@ App-ID: `at.qeyvacy.app` · Mindestens Android 14 · Lizenz: GPL v3
 
 ## Sicherheit
 
-- Keine Internet-Berechtigung (wird im Manifest ausdrücklich entfernt)
+- Internet nur für das In-App-Update (nur auf Knopfdruck, nur HTTPS zu GitHub, Signaturprüfung vor der Installation); unter GrapheneOS lässt sich „Netzwerk“ für Qeyvacy abschalten
 - Neuer Tresor: Argon2id mit 256 MiB Speicher, allen Kernen, Durchläufe für ca. 1,5 s; ChaCha20
 - Ausfüllen nur bei exakt passender Domain (Browser muss mit geprüfter Signatur auf der
   Vertrauensliste stehen) bzw. exakt passender App-Signatur (SHA-256)
@@ -33,9 +33,8 @@ App-ID: `at.qeyvacy.app` · Mindestens Android 14 · Lizenz: GPL v3
 Die fertige App liegt unter **Releases**: [neueste Version](https://github.com/foragario4-collab/Qeyvacy/releases/latest).
 `Qeyvacy.apk` antippen und installieren. Updates genauso – die Daten bleiben erhalten.
 
-In der App: **Einstellungen → Nach Update suchen** öffnet die neueste Version im Browser.
-Qeyvacy selbst hat absichtlich keinen Internetzugriff. Wer automatische Updates möchte,
-kann das Repository in [Obtainium](https://github.com/ImranR98/Obtainium) eintragen.
+In der App: **Einstellungen → Nach Update suchen** lädt die neueste Version direkt von GitHub, prüft die Signatur und startet die Installation.
+Internet wird nur dabei benutzt, nie im Hintergrund. Alternativ kann man das Repository in [Obtainium](https://github.com/ImranR98/Obtainium) eintragen.
 
 ## APK bauen (GitHub)
 

@@ -54,6 +54,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import at.qeyvacy.app.core.BiometricKey
 import at.qeyvacy.app.core.Glass
 import at.qeyvacy.app.core.Prefs
+import at.qeyvacy.app.core.Updater
 import at.qeyvacy.app.core.Vault
 import at.qeyvacy.app.ui.Chevron
 import at.qeyvacy.app.ui.GIcon
@@ -103,6 +104,9 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     }
 
     var internal by remember { mutableStateOf(Vault.isInternal()) }
+    var updateBusy by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf<Float?>(null) }
+    var updateOffer by remember { mutableStateOf<Updater.Release?>(null) }
     var lastBackup by remember { mutableStateOf(Prefs.lastBackup(context)) }
     var confirmImport by remember { mutableStateOf(false) }
     var confirmMove by remember { mutableStateOf(false) }
@@ -249,16 +253,28 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
             }
 
             Section("Info") {
-                ValueRow("Nach Update suchen", "U", Glass.Blue, "Version ${at.qeyvacy.app.BuildConfig.VERSION_NAME}") {
-                    // Kein Internet in der App: die neueste Version wird im Browser geöffnet
-                    try {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(at.qeyvacy.app.BuildConfig.RELEASES_URL))
-                                .addCategory(Intent.CATEGORY_BROWSABLE)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    } catch (_: Exception) {
-                        android.widget.Toast.makeText(context, "Kein Browser gefunden", android.widget.Toast.LENGTH_SHORT).show()
+                ValueRow(
+                    "Nach Update suchen", "U", Glass.Blue,
+                    when {
+                        updateBusy && updateProgress != null -> "Lädt ${(updateProgress!! * 100).toInt()} %"
+                        updateBusy -> "Prüfe …"
+                        else -> "Version ${at.qeyvacy.app.BuildConfig.VERSION_NAME}"
+                    },
+                    showChevron = !updateBusy
+                ) {
+                    if (updateBusy) return@ValueRow
+                    updateBusy = true
+                    updateProgress = null
+                    scope.launch {
+                        try {
+                            val release = Updater.check()
+                            if (release == null) toast("Qeyvacy ist aktuell")
+                            else updateOffer = release
+                        } catch (e: Exception) {
+                            toast(e.message ?: "Update-Suche fehlgeschlagen.")
+                        } finally {
+                            updateBusy = false
+                        }
                     }
                 }
                 RowDivider()
@@ -293,6 +309,34 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 }
             },
             onDismiss = { askPassword = false }
+        )
+    }
+
+    updateOffer?.let { release ->
+        GlassDialog(
+            title = "Update verfügbar",
+            text = "Version ${release.versionName} ist da. Sie wird von GitHub geladen, die Signatur wird geprüft, danach fragt Android noch einmal nach.",
+            confirm = "Installieren",
+            dismiss = "Später",
+            onConfirm = {
+                updateOffer = null
+                updateBusy = true
+                updateProgress = 0f
+                scope.launch {
+                    try {
+                        val apk = Updater.download(context, release) { p ->
+                            if ((p * 100).toInt() != ((updateProgress ?: 0f) * 100).toInt()) updateProgress = p
+                        }
+                        Updater.install(context, apk)
+                    } catch (e: Exception) {
+                        toast(e.message ?: "Update fehlgeschlagen.")
+                    } finally {
+                        updateBusy = false
+                        updateProgress = null
+                    }
+                }
+            },
+            onDismiss = { updateOffer = null }
         )
     }
 

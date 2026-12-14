@@ -71,8 +71,11 @@ jobs:
         run: |
           APK="$(ls out/*.apk | head -1)"
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$APK" | tee perms.txt
-          if grep -q "android.permission.INTERNET" perms.txt; then
-            echo "::error::Die APK enthält die Internet-Berechtigung – Build abgebrochen."
+          # Nur diese Berechtigungen sind erlaubt – alles andere bricht den Build ab
+          ALLOWED="INTERNET|REQUEST_INSTALL_PACKAGES|USE_BIOMETRIC|USE_FINGERPRINT|CAMERA|at.qeyvacy.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+          EXTRA="$(grep -oE "name='[^']+'" perms.txt | sed -E "s/name='(android.permission.)?//; s/'$//" | grep -vE "^($ALLOWED)$" | grep -v "^at.qeyvacy.app$" || true)"
+          if [ -n "$EXTRA" ]; then
+            echo "::error::Unerwartete Berechtigung(en): $EXTRA"
             exit 1
           fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion|native-code"
