@@ -97,6 +97,8 @@ private val KEY_H: Dp get() = KbMetrics.keyH.dp
 private val NUM_H: Dp get() = (KbMetrics.keyH * 1.16f).dp
 private val KEY_GAP = 5.dp
 private val ROW_GAP: Dp get() = (KbMetrics.keyH * 0.245f).dp
+/** Breite des Knopfs rechts in der Leiste (inkl. Abstand). */
+private val BAR_SIDE = 46.dp
 private val BAR_H: Dp get() = (KbMetrics.keyH * 0.98f).dp
 private val KEY_RADIUS = 9.dp
 private val SEND_BLUE = Color(0xFF0A84FF)
@@ -256,30 +258,38 @@ private fun TopBar(s: KbState, svc: QeyvacyKeyboardService) {
     ) {
         when {
             s.showCredential && cred != null -> {
-                Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (cred.username.isNotEmpty()) BarChip(KbIcons.user, cred.username) { svc.insertUsername() }
-                    BarChip(KbIcons.lock, "Passwort") { svc.insertPassword() }
-                    if (cred.hasOtp) BarChip(KbIcons.timer, "2FA-Code") { svc.insertOtp() }
+                // Gleich breiter Platz links wie der Knopf rechts → Inhalt genau in der Mitte
+                Spacer(Modifier.width(BAR_SIDE))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (cred.username.isNotEmpty()) BarChip(KbIcons.user, cred.username) { svc.insertUsername() }
+                        BarChip(KbIcons.lock, "Passwort") { svc.insertPassword() }
+                        if (cred.hasOtp) BarChip(KbIcons.timer, "2FA-Code") { svc.insertOtp() }
+                    }
                 }
                 BarIcon(KbIcons.close, "Konto schließen") { svc.clearCredential() }
             }
             s.inline.isNotEmpty() -> {
-                Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    s.inline.forEach { v ->
-                        AndroidView(factory = { v.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } })
+                Spacer(Modifier.width(BAR_SIDE))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        s.inline.forEach { v ->
+                            AndroidView(factory = { v.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } })
+                        }
                     }
                 }
                 BarIcon(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
             }
             s.words.isNotEmpty() -> {
+                Spacer(Modifier.width(BAR_SIDE))
                 Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
                     val list = s.words
                     // Mittlere Position = wichtigster Vorschlag (wie am iPhone)

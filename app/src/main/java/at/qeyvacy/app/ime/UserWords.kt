@@ -107,8 +107,15 @@ object UserWords {
     /** Wahrscheinlich nächstes Wort nach [prev]. */
     @Synchronized
     fun nextWords(prev: String, limit: Int = 3): List<String> =
-        next[prev.lowercase()]?.entries?.filter { it.value >= 2 }?.sortedByDescending { it.value }
+        next[prev.lowercase()]?.entries?.filter { it.value >= 1 }?.sortedByDescending { it.value }
             ?.take(limit)?.map { it.key } ?: emptyList()
+
+    /** Wie oft [word] nach [prev] geschrieben wurde. */
+    @Synchronized
+    fun nextCount(prev: String, word: String): Int {
+        val m = next[prev.lowercase()] ?: return 0
+        return m[word] ?: m.entries.firstOrNull { it.key.equals(word, ignoreCase = true) }?.value ?: 0
+    }
 
     @Synchronized
     fun forget(word: String) {

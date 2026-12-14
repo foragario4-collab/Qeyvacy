@@ -99,6 +99,17 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         overhangPx = (resources.displayMetrics.density * OVERHANG_DP).toInt()
         return ComposeView(this).apply {
+            setOnApplyWindowInsetsListener { v, insets ->
+                val b = insets.getInsets(
+                    android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.tappableElement()
+                ).bottom
+                if (b != lastInsetBottom) {
+                    lastInsetBottom = b
+                    val dp = navBarBottomPx() / resources.displayMetrics.density
+                    if (dp != state.navBottom) state.navBottom = dp
+                }
+                v.onApplyWindowInsets(insets)
+            }
             setViewTreeLifecycleOwner(this@QeyvacyKeyboardService)
             setViewTreeSavedStateRegistryOwner(this@QeyvacyKeyboardService)
             setContent { KeyboardUi(state, this@QeyvacyKeyboardService) }
@@ -185,16 +196,29 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         } catch (_: Exception) {
             0
         }
-        val gesture = try {
+        if (!isGestureNavigation()) return maxOf(insets, lastInsetBottom)
+        val id = resources.getIdentifier("navigation_bar_frame_height", "dimen", "android")
+        val frame = if (id != 0) resources.getDimensionPixelSize(id) else (48 * resources.displayMetrics.density).toInt()
+        return maxOf(insets, lastInsetBottom, frame)
+    }
+
+    /** Gestensteuerung an? (über die System-Einstellung der Navigationsart, wie es Android selbst liest) */
+    @Suppress("DiscouragedApi")
+    private fun isGestureNavigation(): Boolean {
+        try {
+            val id = resources.getIdentifier("config_navBarInteractionMode", "integer", "android")
+            if (id != 0 && resources.getInteger(id) == 2) return true
+        } catch (_: Exception) {
+        }
+        return try {
             android.provider.Settings.Secure.getInt(contentResolver, "navigation_mode", 0) == 2
         } catch (_: Exception) {
             false
         }
-        if (!gesture) return insets
-        val id = resources.getIdentifier("navigation_bar_frame_height", "dimen", "android")
-        val frame = if (id != 0) resources.getDimensionPixelSize(id) else (48 * resources.displayMetrics.density).toInt()
-        return maxOf(insets, frame)
     }
+
+    /** Zuletzt gemeldeter Platz unten (Android meldet ihn manchmal erst nach dem Öffnen). */
+    private var lastInsetBottom = 0
 
     private fun configureFor(info: EditorInfo) {
         val type = info.inputType
@@ -517,7 +541,8 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         val d = dict ?: return null
         if (typed.length < 3 || typed.any { it.isDigit() }) return null
         if (d.contains(typed) || UserWords.isKnown(typed)) return null
-        val best = d.suggest(typed, 4).firstOrNull { !it.completion && it.distance > 0f } ?: return null
+        val best = d.suggest(typed, 8).filter { !it.completion && it.distance > 0f }
+            .maxByOrNull { personalScore(it) } ?: return null
         val limit = if (typed.length <= 4) 1.0f else 1.6f
         if (best.distance > limit || d.frequency(best.word) < 30) return null
         return applyCase(best.word, typed)
@@ -621,12 +646,26 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
+    /**
+     * Punkte eines Vorschlags, angepasst an dich: Wörter, die du oft schreibst, und Wörter,
+     * die du nach dem vorigen Wort oft verwendest, kommen nach vorne.
+     */
+    private fun personalScore(c: Candidate): Float {
+        var score = c.score + minOf(UserWords.count(c.word), 25) * 7f
+        val prev = prevWord
+        if (prev != null) {
+            val next = UserWords.nextCount(prev, c.word)
+            if (next > 0) score += 40f + minOf(next, 10) * 8f
+        }
+        return score
+    }
+
     private fun buildWords(typed: String, d: WordDictionary?, noAuto: Boolean): List<BarWord> {
         val cands = ArrayList<Candidate>()
-        d?.suggest(typed, 6)?.let { cands.addAll(it) }
+        d?.suggest(typed, 8)?.let { cands.addAll(it) }
         cands.addAll(UserWords.suggest(typed))
         val seen = HashSet<String>()
-        val ordered = cands.sortedByDescending { it.score }
+        val ordered = cands.sortedByDescending { personalScore(it) }
             .map { applyCase(it.word, typed) }
             .filter { seen.add(it.lowercase()) }
         val known = d?.contains(typed) == true || UserWords.isKnown(typed)
