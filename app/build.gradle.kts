@@ -10,7 +10,7 @@ val releaseKeystore: String? = System.getenv("QEYVACY_KEYSTORE")
 val releaseStorePassword: String? = System.getenv("QEYVACY_KEYSTORE_PASSWORD")
 val releaseKeyAlias: String? = System.getenv("QEYVACY_KEY_ALIAS")
 val releaseKeyPassword: String? = System.getenv("QEYVACY_KEY_PASSWORD")
-val hasReleaseSigning = !releaseKeystore.isNullOrBlank() && file(releaseKeystore!!).exists()
+val hasReleaseSigning = !releaseKeystore.isNullOrBlank() && file(releaseKeystore).exists()
 
 android {
     namespace = "at.qeyvacy.app"

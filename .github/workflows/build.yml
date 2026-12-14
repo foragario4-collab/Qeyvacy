@@ -67,6 +67,16 @@ jobs:
           fi
           ls -la out
 
+      - name: Sicherheitsprüfung – keine Internet-Berechtigung
+        run: |
+          APK="$(ls out/*.apk | head -1)"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$APK" | tee perms.txt
+          if grep -q "android.permission.INTERNET" perms.txt; then
+            echo "::error::Die APK enthält die Internet-Berechtigung – Build abgebrochen."
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion|native-code"
+
       - name: APK als Build-Ergebnis hochladen
         uses: actions/upload-artifact@v4
         with:
