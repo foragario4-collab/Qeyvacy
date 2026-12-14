@@ -539,12 +539,25 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     private fun correctionFor(typed: String): String? {
         val d = dict ?: return null
-        if (typed.length < 3 || typed.any { it.isDigit() }) return null
-        if (d.contains(typed) || UserWords.isKnown(typed)) return null
-        val best = d.suggest(typed, 8).filter { !it.completion && it.distance > 0f }
+        if (typed.length < 2 || typed.any { it.isDigit() }) return null
+        if (UserWords.isKnown(typed)) return null
+        val typedFreq = d.knownFrequency(typed)
+        val best = d.suggest(typed, 10).filter { !it.completion && it.distance > 0f }
             .maxByOrNull { personalScore(it) } ?: return null
-        val limit = if (typed.length <= 4) 1.0f else 1.6f
-        if (best.distance > limit || d.frequency(best.word) < 30) return null
+        val bestFreq = d.frequency(best.word)
+        if (typedFreq >= 0) {
+            // Bekanntes, aber seltenes Wort: nur bei Nachbartaste und viel häufigerem Wort korrigieren
+            // (z. B. „och“ → „ich“, „fa“ → „da“)
+            if (best.distance > 0.6f || bestFreq < typedFreq + 50 || bestFreq < 140) return null
+            return applyCase(best.word, typed)
+        }
+        val limit = when {
+            typed.length == 2 -> 0.6f
+            typed.length <= 4 -> 1.0f
+            else -> 1.6f
+        }
+        if (best.distance > limit) return null
+        if (bestFreq < (if (typed.length == 2) 140 else 30)) return null
         return applyCase(best.word, typed)
     }
 
@@ -668,7 +681,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         val ordered = cands.sortedByDescending { personalScore(it) }
             .map { applyCase(it.word, typed) }
             .filter { seen.add(it.lowercase()) }
-        val known = d?.contains(typed) == true || UserWords.isKnown(typed)
+        val known = (d?.knownFrequency(typed) ?: -1) >= 0 || UserWords.isKnown(typed)
         val auto = if (!noAuto && autoCorrectOn) correctionFor(typed) else null
         val out = ArrayList<BarWord>()
         if (!known) out.add(BarWord(typed, literal = true))

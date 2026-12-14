@@ -55,6 +55,19 @@ class WordDictionary private constructor(
     fun frequency(word: String): Int = lookup[lower(word)]?.let { freqs[it] } ?: -1
 
     /**
+     * Häufigkeit des getippten Worts, oder -1 wenn unbekannt. Abkürzungen in Großbuchstaben
+     * (z. B. „FAS“) zählen nicht, wenn klein getippt wurde.
+     */
+    fun knownFrequency(typed: String): Int {
+        val i = lookup[lower(typed)] ?: return -1
+        val w = words[i]
+        val allCaps = w.length > 1 && w.all { !it.isLetter() || it.isUpperCase() }
+        val typedCaps = typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() }
+        if (allCaps && !typedCaps) return -1
+        return freqs[i]
+    }
+
+    /**
      * Vorschläge für ein angefangenes Wort: Vervollständigungen und Korrekturen von Tippfehlern
      * (Nachbartasten, vertauschte, fehlende oder doppelte Buchstaben).
      */
@@ -67,7 +80,7 @@ class WordDictionary private constructor(
             if (prev == null || prev.score < c.score) out[c.word] = c
         }
 
-        lookup[t]?.let { add(Candidate(words[it], freqs[it] + 40f, 0f)) }
+        lookup[t]?.let { if (knownFrequency(typed) >= 0) add(Candidate(words[it], freqs[it] + 40f, 0f)) }
 
         // Vervollständigungen (häufigste zuerst)
         val first = t[0]
@@ -85,6 +98,7 @@ class WordDictionary private constructor(
         // Korrekturen
         if (t.length >= 2) {
             val maxDist = when {
+                t.length == 2 -> 0.6f
                 t.length <= 3 -> 1.0f
                 t.length <= 6 -> 1.5f
                 else -> 2.0f
