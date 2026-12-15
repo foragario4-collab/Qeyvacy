@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -94,13 +95,14 @@ import kotlin.math.hypot
 internal object KbMetrics {
     @Volatile var keyH = 45f
     @Volatile var fontScale = 1f
+    @Volatile var gap = 1f
 }
 
 private val KEY_H: Dp get() = KbMetrics.keyH.dp
 private val NUM_H: Dp get() = (KbMetrics.keyH * 1.16f).dp
-private val KEY_GAP = 5.dp
+private val KEY_GAP: Dp get() = (5f * KbMetrics.gap).dp
 private val CORNER = QeyvacyKeyboardService.CORNER_DP.dp
-private val ROW_GAP: Dp get() = (KbMetrics.keyH * 0.245f).dp
+private val ROW_GAP: Dp get() = (KbMetrics.keyH * 0.245f * KbMetrics.gap).dp
 private val BAR_H: Dp get() = (KbMetrics.keyH * 0.98f).dp
 private val KEY_RADIUS = 9.dp
 private val SEND_BLUE = Color(0xFF0A84FF)
@@ -186,6 +188,11 @@ private object KbIcons {
 
 /** Gemeinsamer Glas-Look für alle Tasten: weicher Schatten unten, leichter Verlauf, hauchfeiner Rand. */
 private fun Modifier.keyFace(kind: Int, pressed: Boolean): Modifier = drawBehind {
+    // Jede Taste füllt ihre ganze Zelle (kein toter Zwischenraum) – sichtbar ist sie um den halben Abstand kleiner
+    val gx = KEY_GAP.toPx() / 2f
+    val gy = ROW_GAP.toPx() / 2f
+    val size = androidx.compose.ui.geometry.Size(this.size.width - 2 * gx, this.size.height - 2 * gy)
+    translate(gx, gy) {
     val r = CornerRadius(KEY_RADIUS.toPx())
     if (kind != 3) drawRoundRect(Color.Black.copy(alpha = 0.40f), topLeft = Offset(0f, 1.2.dp.toPx()), size = size, cornerRadius = r)
     val brush = when {
@@ -198,6 +205,7 @@ private fun Modifier.keyFace(kind: Int, pressed: Boolean): Modifier = drawBehind
     }
     drawRoundRect(brush, size = size, cornerRadius = r)
     if (kind != 3) drawRoundRect(Color.White.copy(alpha = 0.06f), size = size, cornerRadius = r, style = Stroke(0.6.dp.toPx()))
+    }
 }
 
 /** Tipp-Rückmeldung: kurzes Klicken (Vibration) und – wenn im System an – Tastenton. */
@@ -219,15 +227,16 @@ private class KeyGeo {
 }
 
 @Composable
-fun KeyboardUi(s: KbState, svc: QeyvacyKeyboardService) {
+fun KeyboardUi(s: KbState, svc: KbActions) {
     KbMetrics.keyH = s.keyH
     KbMetrics.fontScale = s.fontScale
+    KbMetrics.gap = s.gap
     // Bei neuer Größe alles neu aufbauen, damit jede Taste die neuen Maße übernimmt
-    key(s.keyH, s.fontScale, s.navBottom) { KeyboardBody(s, svc) }
+    key(s.keyH, s.fontScale, s.navBottom, s.gap) { KeyboardBody(s, svc) }
 }
 
 @Composable
-private fun KeyboardBody(s: KbState, svc: QeyvacyKeyboardService) {
+private fun KeyboardBody(s: KbState, svc: KbActions) {
     Column(Modifier.fillMaxWidth()) {
         // Durchsichtiger Streifen für die Buchstaben-Blasen der obersten Reihe
         Spacer(Modifier.fillMaxWidth().height(QeyvacyKeyboardService.OVERHANG_DP.dp))
@@ -249,8 +258,8 @@ private fun KeyboardBody(s: KbState, svc: QeyvacyKeyboardService) {
                         cornerRadius = CornerRadius(CORNER.toPx())
                     )
                 }
-                .padding(start = 3.dp, end = 3.dp, top = 6.dp, bottom = 8.dp + s.navBottom.dp),
-            verticalArrangement = Arrangement.spacedBy(ROW_GAP)
+                .padding(start = 0.dp, end = 0.dp, top = 6.dp, bottom = 4.dp + s.navBottom.dp),
+            verticalArrangement = Arrangement.spacedBy(ROW_GAP / 2)
         ) {
             TopBar(s, svc)
             if (s.kind == FieldKind.NUMBER || s.kind == FieldKind.PHONE) NumberPad(s, svc) else LetterPad(s, svc)
@@ -261,7 +270,7 @@ private fun KeyboardBody(s: KbState, svc: QeyvacyKeyboardService) {
 // ───────────────────────── Leiste oben ─────────────────────────
 
 @Composable
-private fun TopBar(s: KbState, svc: QeyvacyKeyboardService) {
+private fun TopBar(s: KbState, svc: KbActions) {
     val cred = s.credential
     // 0 = Konto gewählt, 1 = Konto-Vorschlag vom Autofill, 2 = Wortvorschläge, 3 = leer
     val barMode = when {
@@ -429,7 +438,7 @@ private fun PressArea(modifier: Modifier, onClick: () -> Unit, content: @Composa
 // ───────────────────────── Buchstaben ─────────────────────────
 
 @Composable
-private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
+private fun LetterPad(s: KbState, svc: KbActions) {
     var lastShiftTap by remember { mutableStateOf(0L) }
     val rows = Keys.rows(s.lang)
     val upper = s.shift > 0
@@ -445,7 +454,7 @@ private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
 
     // Sanfter Übergang beim Wechsel Buchstaben / Ziffern / Emoji / Zwischenablage
     Crossfade(targetState = s.mode, modifier = Modifier.fillMaxWidth(), label = "modus") { mode ->
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+    Column(Modifier.fillMaxWidth()) {
     when (mode) {
         0 -> {
             if (s.numberRow) KeyRow { "1234567890".forEach { c -> CharKey(c, false, Modifier.weight(1f), s, null, ::type) } }
@@ -506,16 +515,16 @@ private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
                                 }
                             } else trail.value = emptyList()
                         }
-                    },
-                verticalArrangement = Arrangement.spacedBy(ROW_GAP)
+                    }
             ) {
                 for (r in 0..1) {
                     val row = rows[r]
                     KeyRow {
                         val pad = (maxCols - row.length) / 2f
-                        if (pad > 0f) Spacer(Modifier.weight(pad))
+                        // Rand neben kürzeren Reihen tippt den äußeren Buchstaben (kein toter Bereich)
+                        if (pad > 0f) EdgeTap(Modifier.weight(pad)) { type(if (upper) row.first().uppercase() else row.first().toString()) }
                         row.forEach { c -> CharKey(c, upper, Modifier.weight(1f), s, geo, ::type) }
-                        if (pad > 0f) Spacer(Modifier.weight(pad))
+                        if (pad > 0f) EdgeTap(Modifier.weight(pad)) { type(if (upper) row.last().uppercase() else row.last().toString()) }
                     }
                 }
                 KeyRow {
@@ -534,9 +543,7 @@ private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
                             if (s.shift == 2) Box(Modifier.padding(top = 1.dp).size(width = 12.dp, height = 2.dp).background(INK))
                         }
                     }
-                    Spacer(Modifier.width(4.dp))
                     row.forEach { c -> CharKey(c, upper, Modifier.weight(1f), s, geo, ::type) }
-                    Spacer(Modifier.width(4.dp))
                     DeleteKey(Modifier.weight(side)) { svc.backspace() }
                 }
             }
@@ -550,9 +557,7 @@ private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
                 PressKey(Modifier.weight(1.45f), kind = 1, onTap = { s.mode = if (s.mode == 1) 2 else 1 }) {
                     Text(if (s.mode == 1) "#+=" else "123", style = FN_TEXT, maxLines = 1)
                 }
-                Spacer(Modifier.width(6.dp))
                 ".,?!'".forEach { c -> CharKey(c, false, Modifier.weight(1.4f), s, null, ::type) }
-                Spacer(Modifier.width(6.dp))
                 DeleteKey(Modifier.weight(1.45f)) { svc.backspace() }
             }
         }
@@ -606,10 +611,10 @@ private fun LetterPad(s: KbState, svc: QeyvacyKeyboardService) {
 // ───────────────────────── Zwischenablage ─────────────────────────
 
 @Composable
-private fun ClipboardPanel(s: KbState, svc: QeyvacyKeyboardService) {
+private fun ClipboardPanel(s: KbState, svc: KbActions) {
     var tab by remember { mutableIntStateOf(0) }
     val rows = 3 + (if (s.numberRow) 1 else 0)
-    val h = KEY_H * rows + ROW_GAP * (rows - 1)
+    val h = (KEY_H + ROW_GAP) * rows
     val items = if (tab == 0) s.clipsRecent else s.clipsPinned
     LaunchedEffect(Unit) { svc.refreshClips() }
     Column(Modifier.fillMaxWidth().height(h).padding(horizontal = 4.dp)) {
@@ -658,7 +663,7 @@ private fun ClipboardPanel(s: KbState, svc: QeyvacyKeyboardService) {
 }
 
 @Composable
-private fun ClipRow(c: Clip, pinned: Boolean, svc: QeyvacyKeyboardService) {
+private fun ClipRow(c: Clip, pinned: Boolean, svc: KbActions) {
     val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier
@@ -690,13 +695,13 @@ private fun ClipRow(c: Clip, pinned: Boolean, svc: QeyvacyKeyboardService) {
 // ───────────────────────── Ziffernblock ─────────────────────────
 
 @Composable
-private fun NumberPad(s: KbState, svc: QeyvacyKeyboardService) {
+private fun NumberPad(s: KbState, svc: KbActions) {
     val phone = s.kind == FieldKind.PHONE
     val letters = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ")
     val fnText = TextStyle(fontSize = ts(22f), color = Color.White)
     // Ziffernblock wie am Handy, rechts die Zusatztasten (Minus/Plus, Leerzeichen, Löschen, Fertig)
     for (r in 0 until 3) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        KeyRow {
             for (c in 1..3) {
                 val d = r * 3 + c
                 NumKey(d.toString(), letters[d - 1], Modifier.weight(1f)) { svc.type(d.toString()) }
@@ -712,7 +717,7 @@ private fun NumberPad(s: KbState, svc: QeyvacyKeyboardService) {
             }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    KeyRow {
         val left = if (phone) "*" else ","
         val right = if (phone) "#" else "."
         PressKey(Modifier.weight(1f), height = NUM_H, kind = 1, onTap = { svc.type(left) }) { Text(left, style = fnText, maxLines = 1) }
@@ -733,7 +738,7 @@ private fun NumberPad(s: KbState, svc: QeyvacyKeyboardService) {
 
 @Composable
 private fun KeyRow(content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(KEY_GAP), content = content)
+    Row(Modifier.fillMaxWidth(), content = content)
 }
 
 /**
@@ -757,7 +762,7 @@ private fun PressKey(
     var pressed by remember { mutableStateOf(false) }
     Box(
         modifier
-            .height(height)
+            .height(height + ROW_GAP)
             .keyFace(kind, pressed)
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -799,14 +804,18 @@ private fun PressKey(
 }
 
 /** Geometrie der Blase über einer Taste (alles in Pixeln, relativ zur linken oberen Ecke der Taste). */
-private class BubbleGeo(val left: Float, val width: Float, val topH: Float, val neck: Float, val kw: Float, val kh: Float) {
+private class BubbleGeo(
+    val left: Float, val width: Float, val topH: Float, val neck: Float, val kw: Float, val kh: Float,
+    /** Versatz der sichtbaren Taste in ihrer Zelle */
+    val ox: Float = 0f, val oy: Float = 0f
+) {
     val height get() = topH + neck + kh
 }
 
-private fun bubbleGeo(kw: Float, kh: Float, wantW: Float, keyX: Float, screenW: Float, margin: Float): BubbleGeo {
+private fun bubbleGeo(kw: Float, kh: Float, wantW: Float, keyX: Float, screenW: Float, margin: Float, ox: Float = 0f, oy: Float = 0f): BubbleGeo {
     val w = maxOf(wantW, kw)
     val left = ((kw - w) / 2f).coerceIn(-keyX + margin, (screenW - keyX - w - margin).coerceAtLeast(-keyX + margin))
-    return BubbleGeo(left, w, kh * 1.12f, kh * 0.32f, kw, kh)
+    return BubbleGeo(left, w, kh * 1.12f, kh * 0.32f, kw, kh, ox, oy)
 }
 
 /** Umriss der Blase: oben breit und rund, mit weichem Hals hinunter zur Taste. */
@@ -841,7 +850,7 @@ private fun Bubble(g: BubbleGeo, content: @Composable () -> Unit) {
         Modifier
             .layout { m, c ->
                 val p = m.measure(Constraints.fixed(g.width.toInt(), g.height.toInt()))
-                layout(c.maxWidth, c.maxHeight) { p.place(g.left.toInt(), (g.kh - g.height).toInt()) }
+                layout(c.maxWidth, c.maxHeight) { p.place((g.left + g.ox).toInt(), (g.oy + g.kh - g.height).toInt()) }
             }
             .drawBehind {
                 val path = bubblePath(g, 11.dp.toPx(), KEY_RADIUS.toPx())
@@ -866,7 +875,7 @@ private fun AltPopup(g: BubbleGeo, gap: Float, content: @Composable () -> Unit) 
         Modifier
             .layout { m, c ->
                 val p = m.measure(Constraints.fixed(g.width.toInt(), h.toInt()))
-                layout(c.maxWidth, c.maxHeight) { p.place(g.left.toInt(), (-h - gap).toInt()) }
+                layout(c.maxWidth, c.maxHeight) { p.place((g.left + g.ox).toInt(), (g.oy - h - gap).toInt()) }
             }
             .drawBehind {
                 val r = 12.dp.toPx()
@@ -906,6 +915,8 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
     val screenW = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
     val margin = with(density) { 3.dp.toPx() }
     val cell = with(density) { 36.dp.toPx() }
+    val gapX = with(density) { KEY_GAP.toPx() } / 2f
+    val gapY = with(density) { ROW_GAP.toPx() } / 2f
 
     /** Sonderzeichen-Leiste: das erste Zeichen steht genau über der Taste (wie am iPhone). */
     fun altGeo(n: Int): BubbleGeo {
@@ -913,28 +924,29 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
         val w = n * cw + cell * 0.3f
         val wanted = (keyW - cw) / 2f - cell * 0.15f
         val left = wanted.coerceIn(-keyX + margin, (screenW - keyX - w - margin).coerceAtLeast(-keyX + margin))
-        return BubbleGeo(left, w, keyH * 1.12f, keyH * 0.32f, keyW, keyH)
+        return BubbleGeo(left, w, keyH * 1.12f, keyH * 0.32f, keyW, keyH, gapX, gapY)
     }
 
     /** Welches Sonderzeichen liegt unter dem Finger? */
     fun altAt(x: Float, n: Int): Int {
         val g = altGeo(n)
         val cw = (g.width - cell * 0.3f) / n
-        return ((x - g.left - cell * 0.15f) / cw).toInt().coerceIn(0, n - 1)
+        return ((x - gapX - g.left - cell * 0.15f) / cw).toInt().coerceIn(0, n - 1)
     }
 
     Box(
         modifier
             .zIndex(if (pressed) 2f else 0f)
-            .height(KEY_H)
+            .height(KEY_H + ROW_GAP)
             .onGloballyPositioned {
                 val p = it.positionInRoot()
-                keyX = p.x
-                keyW = it.size.width.toFloat()
-                keyH = it.size.height.toFloat()
+                // sichtbare Taste = Zelle minus halber Abstand rundum
+                keyX = p.x + gapX
+                keyW = it.size.width.toFloat() - 2 * gapX
+                keyH = it.size.height.toFloat() - 2 * gapY
                 if (geo != null && c.isLetter()) {
-                    geo.centers[c.lowercaseChar()] = SwipeDecoder.P(p.x + keyW / 2f, p.y + keyH / 2f)
-                    geo.keyWidth = keyW
+                    geo.centers[c.lowercaseChar()] = SwipeDecoder.P(p.x + it.size.width / 2f, p.y + it.size.height / 2f)
+                    geo.keyWidth = it.size.width.toFloat()
                 }
             }
             .keyFace(0, altOpen)
@@ -1014,7 +1026,7 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
                     }
                 }
             } else {
-                val g = bubbleGeo(keyW, keyH, keyW * 1.5f, keyX, screenW, margin)
+                val g = bubbleGeo(keyW, keyH, keyW * 1.5f, keyX, screenW, margin, gapX, gapY)
                 Bubble(g) { Text(label, style = TextStyle(fontSize = ts(36f), color = Color.White), maxLines = 1) }
             }
         }
@@ -1033,13 +1045,13 @@ private fun EmojiKey(e: String, modifier: Modifier, onClick: () -> Unit) {
  * Tastatur wird zum Trackpad, mit dem Finger gleitet der Cursor durch den Text.
  */
 @Composable
-private fun SpaceKey(modifier: Modifier, s: KbState, svc: QeyvacyKeyboardService, content: @Composable () -> Unit) {
+private fun SpaceKey(modifier: Modifier, s: KbState, svc: KbActions, content: @Composable () -> Unit) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     var pressed by remember { mutableStateOf(false) }
     Box(
         modifier
-            .height(KEY_H)
+            .height(KEY_H + ROW_GAP)
             .keyFace(0, pressed && !s.trackpad)
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -1101,6 +1113,24 @@ private fun SpaceKey(modifier: Modifier, s: KbState, svc: QeyvacyKeyboardService
     ) { content() }
 }
 
+/** Unsichtbare Fläche am Rand einer kürzeren Reihe: tippt den äußeren Buchstaben. */
+@Composable
+private fun EdgeTap(modifier: Modifier, onTap: () -> Unit) {
+    val view = LocalView.current
+    val tap by rememberUpdatedState(onTap)
+    Box(
+        modifier
+            .height(KEY_H + ROW_GAP)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    keyFeedback(view)
+                    if (waitForUpOrCancellation() != null) tap()
+                }
+            }
+    )
+}
+
 /** Löschtaste: gedrückt halten löscht immer weiter. */
 @Composable
 private fun DeleteKey(modifier: Modifier, height: Dp = KEY_H, onDelete: () -> Unit) {
@@ -1110,7 +1140,7 @@ private fun DeleteKey(modifier: Modifier, height: Dp = KEY_H, onDelete: () -> Un
     var pressed by remember { mutableStateOf(false) }
     Box(
         modifier
-            .height(height)
+            .height(height + ROW_GAP)
             .keyFace(1, pressed)
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -1143,4 +1173,19 @@ private fun NumKey(label: String, sub: String, modifier: Modifier, onClick: () -
             if (sub.isNotEmpty()) Text(sub, style = TextStyle(fontSize = ts(9f), letterSpacing = 1.5.sp, color = Color.White.copy(alpha = 0.6f)), maxLines = 1)
         }
     }
+}
+
+/** Live-Vorschau der Tastatur für die Einstellungen (Tasten reagieren, schreiben aber nichts). */
+@Composable
+fun KeyboardPreview(sizeStep: Int, gapStep: Int, numberRow: Boolean) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val state = remember { KbState() }
+    val actions = remember { PreviewActions(state) }
+    state.keyH = KbSizing.keyHeight(ctx, sizeStep)
+    state.gap = KbSizing.GAP_STEPS[gapStep.coerceIn(0, KbSizing.GAP_STEPS.lastIndex)]
+    state.fontScale = ctx.resources.configuration.fontScale.coerceIn(0.5f, 3f)
+    state.numberRow = numberRow
+    state.swipeEnabled = true
+    if (state.words.isEmpty()) state.words = listOf(BarWord("Hallo"), BarWord("Hey", auto = true), BarWord("Hi"))
+    KeyboardUi(state, actions)
 }

@@ -94,6 +94,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     var kbNumRow by remember { mutableStateOf(Prefs.kbBool(context, "numrow", false)) }
     var confirmClearWords by remember { mutableStateOf(false) }
     var kbSize by remember { mutableStateOf(Prefs.kbSize(context)) }
+    var kbGap by remember { mutableStateOf(Prefs.kbGap(context)) }
     var minutes by remember { mutableIntStateOf(Prefs.autoLockMinutes(context)) }
     var autofillActive by remember { mutableStateOf(false) }
     var minutesMenu by remember { mutableStateOf(false) }
@@ -273,13 +274,18 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                     }
                 ) { Chevron() }
                 RowDivider()
-                IconRow("Tastaturgröße", leading = { SymbolSquare("G", Glass.Graphite) }) {
+                // Live-Vorschau: zeigt sofort, wie die Tastatur mit den Einstellungen aussieht
+                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    at.qeyvacy.app.ime.KeyboardPreview(kbSize, kbGap, kbNumRow)
+                }
+                RowDivider()
+                IconRow("Tastengröße", leading = { SymbolSquare("G", Glass.Graphite) }) {
                     StepButton("−", enabled = kbSize > 0) {
                         kbSize--
                         Prefs.setKbSize(context, kbSize)
                     }
                     GText(
-                        at.qeyvacy.app.ime.QeyvacyKeyboardService.SIZE_NAMES[kbSize],
+                        at.qeyvacy.app.ime.KbSizing.SIZE_NAMES[kbSize],
                         size = 15.sp,
                         color = Glass.Tertiary,
                         maxLines = 1,
@@ -289,6 +295,25 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                     StepButton("+", enabled = kbSize < 4) {
                         kbSize++
                         Prefs.setKbSize(context, kbSize)
+                    }
+                }
+                RowDivider()
+                IconRow("Tastenabstand", leading = { SymbolSquare("↔", Glass.Teal) }) {
+                    StepButton("−", enabled = kbGap > 0) {
+                        kbGap--
+                        Prefs.setKbGap(context, kbGap)
+                    }
+                    GText(
+                        at.qeyvacy.app.ime.KbSizing.GAP_NAMES[kbGap],
+                        size = 15.sp,
+                        color = Glass.Tertiary,
+                        maxLines = 1,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.width(84.dp)
+                    )
+                    StepButton("+", enabled = kbGap < 4) {
+                        kbGap++
+                        Prefs.setKbGap(context, kbGap)
                     }
                 }
                 RowDivider()

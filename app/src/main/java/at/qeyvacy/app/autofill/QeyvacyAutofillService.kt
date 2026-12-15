@@ -73,10 +73,11 @@ class QeyvacyAutofillService : AutofillService() {
             } catch (_: Exception) {
                 null
             } else null
+            // Gesperrt: Name der App bzw. Website zeigen (kommt von der App, nicht aus dem Tresor)
+            val target = parsed.webDomain ?: appName(callerPackage)
             val label = when {
                 single != null -> listOf(single.title, single.username).filter { it.isNotBlank() }.joinToString(" – ")
-                Vault.isUnlocked -> "Qeyvacy – Konto wählen"
-                else -> getString(R.string.autofill_locked)
+                else -> "$target – Passwort"
             }
             val views = RemoteViews(packageName, R.layout.autofill_item).apply {
                 setTextViewText(R.id.autofill_text, label)
@@ -102,13 +103,20 @@ class QeyvacyAutofillService : AutofillService() {
         }
     }
 
+    private fun appName(pkg: String): String = try {
+        val info = packageManager.getApplicationInfo(pkg, android.content.pm.PackageManager.ApplicationInfoFlags.of(0))
+        packageManager.getApplicationLabel(info).toString()
+    } catch (_: Exception) {
+        "Qeyvacy"
+    }
+
     private fun inlinePresentation(request: FillRequest, pkg: String, webDomain: String?, webScheme: String?): InlinePresentation? {
         val inlineRequest = request.inlineSuggestionsRequest ?: return null
         val spec = inlineRequest.inlinePresentationSpecs.firstOrNull() ?: return null
         if (!UiVersions.getVersions(spec.style).contains(UiVersions.INLINE_UI_VERSION_1)) return null
         return try {
-            var title = "Qeyvacy"
-            var subtitle = if (Vault.isUnlocked) "Konto wählen" else "Mit Fingerabdruck anmelden"
+            var title = webDomain ?: appName(pkg)
+            var subtitle = "Passwort"
             if (Vault.isUnlocked) {
                 val requester = Requester.build(this, pkg, webDomain, webScheme)
                 val found = Matching.candidates(requester)
@@ -118,6 +126,8 @@ class QeyvacyAutofillService : AutofillService() {
                 } else if (found.size > 1) {
                     subtitle = "${found.size} Konten"
                 }
+                // Ein Konto ohne Benutzername: „N26 · Passwort“
+                if (subtitle.isBlank()) subtitle = "Passwort"
             }
             val attribution = PendingIntent.getActivity(
                 this, 0,

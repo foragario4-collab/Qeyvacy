@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.BreakIterator
 
-class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner {
+class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, KbActions {
 
     // ---- Lebenszyklus für Compose ----
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -133,9 +133,10 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         area.getLocationInWindow(loc)
         val t = loc[1].coerceAtLeast(0) + overhangPx
         val r = (CORNER_DP * resources.displayMetrics.density).toInt()
-        // Die App reicht bis unter die runden Ecken – dort sieht man, was wirklich darunter ist
-        outInsets.contentTopInsets = t + r
-        outInsets.visibleTopInsets = t + r
+        // Die App endet an der Oberkante der Tastatur (nichts wird verdeckt);
+        // in den runden Ecken sieht man den Hintergrund der App darunter
+        outInsets.contentTopInsets = t
+        outInsets.visibleTopInsets = t
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
         // Berührungen in den Ecken gehen an die App
         outInsets.touchableRegion.set(0, t + r, view.width, view.height)
@@ -191,12 +192,8 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     /** Tastenhöhe passend zum Bildschirm, mal der eingestellten Stufe (5 Stufen). */
     private fun updateMetrics() {
         val dm = resources.displayMetrics
-        val hDp = dm.heightPixels / dm.density
-        val wDp = dm.widthPixels / dm.density
-        val landscape = wDp > hDp
-        val base = if (landscape) (hDp * 0.085f).coerceIn(32f, 42f) else (hDp * 0.057f).coerceIn(38f, 52f)
-        val step = Prefs.kbSize(this).coerceIn(0, SIZE_STEPS.lastIndex)
-        state.keyH = base * SIZE_STEPS[step]
+        state.keyH = KbSizing.keyHeight(this)
+        state.gap = KbSizing.gap(this)
         state.fontScale = resources.configuration.fontScale.coerceIn(0.5f, 3f)
         state.navBottom = navBarBottomPx() / dm.density
     }
@@ -304,7 +301,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    fun switchLanguage() {
+    override fun switchLanguage() {
         val langs = state.languages
         val i = langs.indexOf(state.lang)
         val next = langs[(i + 1).mod(langs.size)]
@@ -314,7 +311,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         loadDictionary(next)
     }
 
-    fun showSystemPicker() {
+    override fun showSystemPicker() {
         try {
             getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
         } catch (_: Exception) {
@@ -330,7 +327,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             (s == "-" && composing.isNotEmpty())
 
     /** Ein Zeichen (oder Emoji) von der Tastatur. */
-    fun type(s: String) {
+    override fun type(s: String) {
         val ic = currentInputConnection ?: return
         lastCorrection = null
         if (composingSwipe) {
@@ -365,7 +362,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     private var autoSpaced = false
 
-    fun space() {
+    override fun space() {
         val ic = currentInputConnection ?: return
         if (composing.isNotEmpty()) {
             commitComposing(autocorrect = !composingSwipe, trailing = " ")
@@ -388,7 +385,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         refreshSuggestions()
     }
 
-    fun backspace() {
+    override fun backspace() {
         val ic = currentInputConnection ?: return
         val corr = lastCorrection
         lastCorrection = null
@@ -451,7 +448,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         composingSwipe = false
     }
 
-    fun action() {
+    override fun action() {
         val ic = currentInputConnection ?: return
         commitComposing(autocorrect = false, trailing = "")
         lastCorrection = null
@@ -465,13 +462,13 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /** Leertaste gehalten: aktuelles Wort abschließen, dann Cursor bewegen. */
-    fun startTrackpad() {
+    override fun startTrackpad() {
         commitComposing(autocorrect = false, trailing = "")
         lastCorrection = null
         state.words = emptyList()
     }
 
-    fun moveCursor(dx: Int, dy: Int) {
+    override fun moveCursor(dx: Int, dy: Int) {
         val code = when {
             dx > 0 -> KeyEvent.KEYCODE_DPAD_RIGHT
             dx < 0 -> KeyEvent.KEYCODE_DPAD_LEFT
@@ -482,7 +479,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /** Vorschlag aus der Leiste gewählt. */
-    fun pick(word: BarWord) {
+    override fun pick(word: BarWord) {
         val ic = currentInputConnection ?: return
         lastCorrection = null
         if (composing.isNotEmpty()) {
@@ -503,14 +500,14 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /** Wisch-Spur auswerten (im Hintergrund aufrufen). */
-    fun decodeSwipe(trace: List<SwipeDecoder.P>, centers: Map<Char, SwipeDecoder.P>, keyWidth: Float): List<String> {
+    override fun decodeSwipe(trace: List<SwipeDecoder.P>, centers: Map<Char, SwipeDecoder.P>, keyWidth: Float): List<String> {
         val c = HashMap(centers)
         centers['s']?.let { c['ß'] = it }
         return SwipeDecoder.decode(trace, c, keyWidth, dict, UserWords.knownWords())
     }
 
     /** Gewischtes Wort einsetzen. */
-    fun swiped(candidates: List<String>) {
+    override fun swiped(candidates: List<String>) {
         val ic = currentInputConnection ?: return
         if (candidates.isEmpty()) return
         lastCorrection = null
@@ -641,7 +638,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     // Umschalttaste
     // ------------------------------------------------------------------
 
-    fun toggleShift(doubleTap: Boolean) {
+    override fun toggleShift(doubleTap: Boolean) {
         state.shift = when {
             state.shift == 2 -> 0
             state.shift == 1 && doubleTap -> 2
@@ -756,12 +753,12 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    fun refreshClips() {
+    override fun refreshClips() {
         state.clipsRecent = ClipStore.recent()
         state.clipsPinned = ClipStore.pinned()
     }
 
-    fun pasteClip(c: Clip) {
+    override fun pasteClip(c: Clip) {
         commitComposing(autocorrect = false, trailing = "")
         lastCorrection = null
         currentInputConnection?.commitText(c.text, 1)
@@ -769,12 +766,12 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         refreshSuggestions()
     }
 
-    fun togglePin(c: Clip) {
+    override fun togglePin(c: Clip) {
         if (state.clipsPinned.any { it.text == c.text }) ClipStore.unpin(c) else ClipStore.pin(c)
         refreshClips()
     }
 
-    fun deleteClip(c: Clip) {
+    override fun deleteClip(c: Clip) {
         ClipStore.delete(c)
         refreshClips()
     }
@@ -784,7 +781,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     // ------------------------------------------------------------------
 
     /** Kontoauswahl öffnen (Fingerabdruck in einem kleinen Glas-Fenster). */
-    fun openAccountPicker() {
+    override fun openAccountPicker() {
         val pkg = currentInputEditorInfo?.packageName ?: return
         if (pkg == packageName) return
         commitComposing(autocorrect = false, trailing = "")
@@ -838,7 +835,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
-    fun clearCredential() {
+    override fun clearCredential() {
         autoFill = 0
         clearCredentialJob?.cancel()
         state.credential?.password?.fill('\u0000')
@@ -846,21 +843,21 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         state.showCredential = false
     }
 
-    fun insertUsername() {
+    override fun insertUsername() {
         val c = state.credential ?: return
         if (System.currentTimeMillis() > c.until) return clearCredential()
         commitComposing(false, "")
         currentInputConnection?.commitText(c.username, 1)
     }
 
-    fun insertPassword() {
+    override fun insertPassword() {
         val c = state.credential ?: return
         if (System.currentTimeMillis() > c.until) return clearCredential()
         commitComposing(false, "")
         currentInputConnection?.commitText(String(c.password), 1)
     }
 
-    fun insertOtp() {
+    override fun insertOtp() {
         val c = state.credential ?: return
         if (System.currentTimeMillis() > c.until) return clearCredential()
         val otp = at.qeyvacy.app.core.Vault.otpElement(c.entryId) ?: return
@@ -918,8 +915,6 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         const val OVERHANG_DP = 28
         const val CORNER_DP = 22
         private val PASSWORD_HINT = Regex("\\b(passwort|password|kennwort|pin|passcode|geheimzahl)\\b")
-        val SIZE_STEPS = floatArrayOf(0.84f, 0.92f, 1.0f, 1.08f, 1.16f)
-        val SIZE_NAMES = listOf("Sehr klein", "Klein", "Normal", "Groß", "Sehr groß")
         private const val CREDENTIAL_TTL_MS = 120_000L
     }
 }
