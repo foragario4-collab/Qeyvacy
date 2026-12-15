@@ -326,7 +326,7 @@ private fun TopBar(s: KbState, svc: KbActions) {
                         }
                     }
                     else -> if (s.kind == FieldKind.PASSWORD || s.kind == FieldKind.EMAIL) {
-                        BarChip(KbIcons.key, "Konto wählen") { svc.openAccountPicker() }
+                        BarChip(KbIcons.key, s.accountLabel) { svc.openAccountPicker() }
                     }
                 }
             }

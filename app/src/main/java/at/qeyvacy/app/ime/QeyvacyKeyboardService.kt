@@ -167,6 +167,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         state.showCredential = c != null && c.packageName == info.packageName && System.currentTimeMillis() < c.until
         updateShift()
         refreshSuggestions()
+        updateAccountLabel(info)
         maybeAutoFill(info)
     }
 
@@ -810,6 +811,35 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             delay(CREDENTIAL_TTL_MS)
             clearCredential()
         }
+    }
+
+    /** „N26 – Passwort“ bzw. „N26 – name@mail.at“ statt nur „Konto wählen“. */
+    private fun updateAccountLabel(info: EditorInfo) {
+        val pkg = info.packageName
+        if (pkg.isNullOrBlank() || pkg == packageName || at.qeyvacy.app.core.Origins.isBrowser(this, pkg)) {
+            state.accountLabel = "Konto wählen"
+            return
+        }
+        val name = try {
+            val ai = packageManager.getApplicationInfo(pkg, android.content.pm.PackageManager.ApplicationInfoFlags.of(0))
+            packageManager.getApplicationLabel(ai).toString()
+        } catch (_: Exception) {
+            null
+        }
+        var label = if (name != null) "$name – Passwort" else "Konto wählen"
+        if (at.qeyvacy.app.core.Vault.isUnlocked) {
+            try {
+                val found = at.qeyvacy.app.core.Matching.candidates(at.qeyvacy.app.core.Requester.build(this, pkg, null, null))
+                if (found.size == 1) {
+                    val e = found[0]
+                    label = e.title + " – " + e.username.ifBlank { "Passwort" }
+                } else if (found.size > 1 && name != null) {
+                    label = "$name – ${found.size} Konten"
+                }
+            } catch (_: Exception) {
+            }
+        }
+        state.accountLabel = label
     }
 
     /**

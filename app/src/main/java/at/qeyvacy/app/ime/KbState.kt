@@ -42,6 +42,8 @@ class KbState {
     var inline by mutableStateOf<List<View>>(emptyList())
     var credential by mutableStateOf<PickedCredential?>(null)
     var showCredential by mutableStateOf(false)
+    /** Beschriftung des Konto-Knopfs in Anmeldefeldern, z. B. „N26 – Passwort“ */
+    var accountLabel by mutableStateOf("Konto wählen")
     var swipeEnabled by mutableStateOf(true)
     var numberRow by mutableStateOf(false)
     var clipsRecent by mutableStateOf<List<Clip>>(emptyList())
