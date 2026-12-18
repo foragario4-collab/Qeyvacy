@@ -113,7 +113,12 @@ private val INK = Color(0xFF1C1C24)
 private fun ts(v: Float) = (v * KbMetrics.keyH / 45f / KbMetrics.fontScale).sp
 private val KEY_TEXT: TextStyle get() = TextStyle(fontSize = ts(23f), color = Color.White)
 private val FN_TEXT: TextStyle get() = TextStyle(fontSize = ts(16f), fontWeight = FontWeight.Medium, color = Color.White)
-private val BAR_TEXT: TextStyle get() = TextStyle(fontSize = ts(16f), color = Color.White)
+/** Google Sans (OFL) für die Wortvorschläge */
+private val GoogleSans = androidx.compose.ui.text.font.FontFamily(
+    androidx.compose.ui.text.font.Font(at.qeyvacy.app.R.font.google_sans_regular, FontWeight.Normal),
+    androidx.compose.ui.text.font.Font(at.qeyvacy.app.R.font.google_sans_medium, FontWeight.Medium),
+)
+private val BAR_TEXT: TextStyle get() = TextStyle(fontSize = ts(17f), color = Color.White, fontFamily = GoogleSans)
 
 private val EMOJIS = listOf(
     "😀", "😂", "😍", "🥰", "😘", "😊", "😉", "😎",
@@ -274,13 +279,14 @@ private fun TopBar(s: KbState, svc: KbActions) {
     val cred = s.credential
     // 0 = Konto gewählt, 1 = Konto-Vorschlag vom Autofill, 2 = Wortvorschläge, 3 = leer
     val barMode = when {
+        s.mode == 4 -> 4
         s.showCredential && cred != null -> 0
         s.inline.isNotEmpty() -> 1
         s.words.isNotEmpty() -> 2
         else -> 3
     }
     Row(
-        Modifier.fillMaxWidth().height(BAR_H).padding(horizontal = 3.dp),
+        Modifier.fillMaxWidth().height(BAR_H).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Links: Zwischenablage – rechts: Schlüssel. Gleich breit, dadurch steht die Mitte genau in der Mitte.
@@ -290,6 +296,7 @@ private fun TopBar(s: KbState, svc: KbActions) {
         Crossfade(targetState = barMode, modifier = Modifier.weight(1f).fillMaxHeight(), label = "leiste") { m ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (m) {
+                    4 -> ClipTabs(s)
                     0 -> {
                         val c = s.credential
                         if (c != null) Row(
@@ -365,7 +372,7 @@ private fun WordCell(w: BarWord?, modifier: Modifier, onClick: () -> Unit) {
         if (w != null) {
             Text(
                 if (w.literal) "„${w.text}“" else w.text,
-                style = BAR_TEXT.copy(fontWeight = if (w.auto) FontWeight.SemiBold else FontWeight.Normal),
+                style = BAR_TEXT.copy(fontWeight = if (w.auto) FontWeight.Medium else FontWeight.Normal),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -452,10 +459,9 @@ private fun LetterPad(s: KbState, svc: KbActions) {
     fun type(str: String) = svc.type(str)
     val maxCols = rows.maxOf { it.length }
 
-    // Sanfter Übergang beim Wechsel Buchstaben / Ziffern / Emoji / Zwischenablage
-    Crossfade(targetState = s.mode, modifier = Modifier.fillMaxWidth(), label = "modus") { mode ->
+    // Wechsel Buchstaben / Ziffern / Emoji / Zwischenablage sofort, wie am iPhone
     Column(Modifier.fillMaxWidth()) {
-    when (mode) {
+    when (s.mode) {
         0 -> {
             if (s.numberRow) KeyRow { "1234567890".forEach { c -> CharKey(c, false, Modifier.weight(1f), s, null, ::type) } }
             // Buchstabenbereich mit Wisch-Erkennung
@@ -573,7 +579,6 @@ private fun LetterPad(s: KbState, svc: KbActions) {
         }
     }
     }
-    }
     // Unterste Reihe
     KeyRow {
         PressKey(Modifier.weight(1.45f), kind = 1, onTap = { s.mode = if (s.mode == 0) 1 else 0 }) {
@@ -610,44 +615,47 @@ private fun LetterPad(s: KbState, svc: KbActions) {
 
 // ───────────────────────── Zwischenablage ─────────────────────────
 
+/** Umschalter „Zuletzt kopiert | Angeheftet“ – sitzt oben in der Leiste zwischen den beiden Knöpfen. */
 @Composable
-private fun ClipboardPanel(s: KbState, svc: KbActions) {
-    var tab by remember { mutableIntStateOf(0) }
-    val rows = 3 + (if (s.numberRow) 1 else 0)
-    val h = (KEY_H + ROW_GAP) * rows
-    val items = if (tab == 0) s.clipsRecent else s.clipsPinned
-    LaunchedEffect(Unit) { svc.refreshClips() }
-    Column(Modifier.fillMaxWidth().height(h).padding(horizontal = 4.dp)) {
-        // Umschalter wie am iPhone (Segment)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
-                .padding(3.dp)
-        ) {
-            listOf("Zuletzt kopiert", "Angeheftet").forEachIndexed { i, label ->
-                val sel = tab == i
-                PressArea(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (sel) Color.White.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(8.dp)),
-                    { tab = i }
-                ) {
-                    Text(label, style = TextStyle(fontSize = ts(14f), fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, color = Color.White), maxLines = 1)
-                }
+private fun ClipTabs(s: KbState) {
+    Row(
+        Modifier
+            .padding(horizontal = 8.dp)
+            .fillMaxWidth()
+            .height(32.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+            .padding(2.dp)
+    ) {
+        listOf("Zuletzt kopiert", "Angeheftet").forEachIndexed { i, label ->
+            val sel = s.clipTab == i
+            PressArea(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (sel) Color.White.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(8.dp)),
+                { s.clipTab = i; s.clipSelected = null }
+            ) {
+                Text(label, style = TextStyle(fontSize = ts(14f), fontFamily = GoogleSans, fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal, color = Color.White), maxLines = 1)
             }
         }
-        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun ClipboardPanel(s: KbState, svc: KbActions) {
+    val rows = 3 + (if (s.numberRow) 1 else 0)
+    val h = (KEY_H + ROW_GAP) * rows
+    val items = if (s.clipTab == 0) s.clipsRecent else s.clipsPinned
+    LaunchedEffect(Unit) { svc.refreshClips() }
+    Column(Modifier.fillMaxWidth().height(h).padding(horizontal = 8.dp)) {
         if (items.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(
-                    if (tab == 0) "Kopierter Text erscheint hier und wird nach einer Stunde gelöscht."
-                    else "Angeheftete Einträge bleiben, bis du sie löschst.",
-                    style = TextStyle(fontSize = ts(14f), color = Color.White.copy(alpha = 0.55f), textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                    if (s.clipTab == 0) "Kopierter Text erscheint hier und wird nach einer Stunde gelöscht."
+                    else "Halte einen Eintrag gedrückt und wähle „Anheften“ – er bleibt, bis du ihn löschst.",
+                    style = TextStyle(fontSize = ts(14f), fontFamily = GoogleSans, color = Color.White.copy(alpha = 0.55f), textAlign = androidx.compose.ui.text.style.TextAlign.Center),
                     modifier = Modifier.padding(horizontal = 24.dp)
                 )
             }
@@ -656,39 +664,111 @@ private fun ClipboardPanel(s: KbState, svc: KbActions) {
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items.forEach { c -> ClipRow(c, pinned = s.clipsPinned.any { it.text == c.text }, svc) }
+                items.forEachIndexed { i, c ->
+                    val pinned = s.clipsPinned.any { it.text == c.text }
+                    ClipRow(
+                        c, s.clipSelected == c.id, svc,
+                        onLong = { s.clipSelected = if (s.clipSelected == c.id) null else c.id },
+                        onTap = {
+                            if (s.clipSelected != null) s.clipSelected = null else svc.pasteClip(c)
+                        }
+                    )
+                    if (s.clipSelected == c.id) {
+                        ClipActions(
+                            pinned = pinned,
+                            canUp = s.clipTab == 1 && i > 0,
+                            canDown = s.clipTab == 1 && i < items.lastIndex,
+                            onPin = { svc.togglePin(c); s.clipSelected = null },
+                            onUp = { svc.moveClip(c, -1) },
+                            onDown = { svc.moveClip(c, 1) },
+                            onDelete = { svc.deleteClip(c); s.clipSelected = null }
+                        )
+                    }
+                }
             }
         }
     }
 }
 
+/** Ein Eintrag: antippen = einfügen, gedrückt halten = bearbeiten (ohne Symbole im Ruhezustand, wie bei Apple). */
 @Composable
-private fun ClipRow(c: Clip, pinned: Boolean, svc: KbActions) {
+private fun ClipRow(c: Clip, selected: Boolean, svc: KbActions, onLong: () -> Unit, onTap: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
-    Row(
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val tap by rememberUpdatedState(onTap)
+    val long by rememberUpdatedState(onLong)
+    var pressed by remember { mutableStateOf(false) }
+    Box(
         Modifier
             .fillMaxWidth()
             .height(46.dp)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.10f), shape),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PressArea(Modifier.weight(1f).fillMaxHeight(), { svc.pasteClip(c) }) {
-            Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                Text(
-                    c.text.replace('\n', ' '),
-                    style = TextStyle(fontSize = ts(15f), color = Color.White),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            .background(
+                when {
+                    selected -> ACCENT.copy(alpha = 0.30f)
+                    pressed -> Color.White.copy(alpha = 0.18f)
+                    else -> Color.White.copy(alpha = 0.10f)
+                },
+                shape
+            )
+            .pointerInput(c.id) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    var longFired = false
+                    val job = scope.launch {
+                        delay(450)
+                        longFired = true
+                        try {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        } catch (_: Exception) {
+                        }
+                        long()
+                    }
+                    val up = waitForUpOrCancellation()
+                    job.cancel()
+                    pressed = false
+                    if (up != null && !longFired) {
+                        keyFeedback(view)
+                        tap()
+                    }
+                }
             }
-        }
-        PressArea(Modifier.size(46.dp), { svc.togglePin(c) }) {
-            Icon(if (pinned) KbIcons.pinned else KbIcons.pin, if (pinned) "Lösen" else "Anheften", tint = if (pinned) ACCENT else Color.White.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
-        }
-        PressArea(Modifier.size(46.dp), { svc.deleteClip(c) }) {
-            Icon(KbIcons.trash, "Löschen", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
-        }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            c.text.replace('\n', ' '),
+            style = TextStyle(fontSize = ts(15f), fontFamily = GoogleSans, color = Color.White),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Aktionen nach langem Drücken: Anheften/Lösen, Reihenfolge, Löschen. */
+@Composable
+private fun ClipActions(
+    pinned: Boolean, canUp: Boolean, canDown: Boolean,
+    onPin: () -> Unit, onUp: () -> Unit, onDown: () -> Unit, onDelete: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ClipActionButton(if (pinned) "Lösen" else "Anheften", Modifier.weight(1f), onClick = onPin)
+        if (canUp) ClipActionButton("Nach oben", Modifier.weight(1f), onClick = onUp)
+        if (canDown) ClipActionButton("Nach unten", Modifier.weight(1f), onClick = onDown)
+        ClipActionButton("Löschen", Modifier.weight(1f), color = Color(0xFFFF6B6B), onClick = onDelete)
+    }
+}
+
+@Composable
+private fun ClipActionButton(label: String, modifier: Modifier, color: Color = Color.White, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    PressArea(
+        modifier.height(38.dp).clip(shape).background(Color.White.copy(alpha = 0.14f), shape),
+        onClick
+    ) {
+        Text(label, style = TextStyle(fontSize = ts(14f), fontFamily = GoogleSans, fontWeight = FontWeight.Medium, color = color), maxLines = 1)
     }
 }
 

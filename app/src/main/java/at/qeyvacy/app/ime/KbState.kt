@@ -48,6 +48,10 @@ class KbState {
     var numberRow by mutableStateOf(false)
     var clipsRecent by mutableStateOf<List<Clip>>(emptyList())
     var clipsPinned by mutableStateOf<List<Clip>>(emptyList())
+    /** 0 = Zuletzt kopiert, 1 = Angeheftet */
+    var clipTab by mutableIntStateOf(0)
+    /** Lang gedrückter Eintrag (zeigt Aktionen) */
+    var clipSelected by mutableStateOf<Long?>(null)
     /** Leertaste gehalten: Tastatur ist ein Trackpad für den Cursor. */
     var trackpad by mutableStateOf(false)
     var languages by mutableStateOf(listOf("de", "en"))

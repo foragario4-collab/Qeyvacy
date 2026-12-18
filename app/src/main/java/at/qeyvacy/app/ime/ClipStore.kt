@@ -73,7 +73,8 @@ object ClipStore {
     fun recent(): List<Clip> {
         val now = System.currentTimeMillis()
         recent.removeAll { now - it.time > RECENT_TTL_MS }
-        return recent.filter { r -> pinned.none { it.text == r.text } }
+        // Angeheftete bleiben trotzdem unter „Zuletzt kopiert“ sichtbar
+        return recent.toList()
     }
 
     @Synchronized
@@ -93,9 +94,21 @@ object ClipStore {
         save()
     }
 
+    /** Angehefteten Eintrag in der Reihenfolge verschieben (-1 = nach oben). */
+    @Synchronized
+    fun move(clip: Clip, delta: Int) {
+        val i = pinned.indexOfFirst { it.text == clip.text }
+        if (i < 0) return
+        val j = (i + delta).coerceIn(0, pinned.lastIndex)
+        if (i == j) return
+        val item = pinned.removeAt(i)
+        pinned.add(j, item)
+        save()
+    }
+
     @Synchronized
     fun delete(clip: Clip) {
-        recent.removeAll { it.id == clip.id || it.text == clip.text }
+        recent.removeAll { it.id == clip.id }
         if (pinned.removeAll { it.id == clip.id }) save()
     }
 

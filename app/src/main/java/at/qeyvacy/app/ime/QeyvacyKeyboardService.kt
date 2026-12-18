@@ -772,6 +772,11 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         refreshClips()
     }
 
+    override fun moveClip(c: Clip, delta: Int) {
+        ClipStore.move(c, delta)
+        refreshClips()
+    }
+
     override fun deleteClip(c: Clip) {
         ClipStore.delete(c)
         refreshClips()

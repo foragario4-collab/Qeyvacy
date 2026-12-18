@@ -27,6 +27,7 @@ interface KbActions {
     fun pasteClip(c: Clip)
     fun togglePin(c: Clip)
     fun deleteClip(c: Clip)
+    fun moveClip(c: Clip, delta: Int)
 }
 
 /** Vorschau: Tasten reagieren optisch, schreiben aber nichts. */
@@ -59,4 +60,5 @@ class PreviewActions(private val state: KbState) : KbActions {
     override fun pasteClip(c: Clip) {}
     override fun togglePin(c: Clip) {}
     override fun deleteClip(c: Clip) {}
+    override fun moveClip(c: Clip, delta: Int) {}
 }
