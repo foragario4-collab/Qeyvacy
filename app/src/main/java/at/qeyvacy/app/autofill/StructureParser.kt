@@ -22,7 +22,7 @@ package at.qeyvacy.app.autofill
 import android.app.assist.AssistStructure
 import android.os.Build
 import android.text.InputType
-import android.util.Log
+import at.qeyvacy.app.core.Log
 import at.qeyvacy.app.BuildConfig
 import android.view.View
 import android.view.autofill.AutofillId

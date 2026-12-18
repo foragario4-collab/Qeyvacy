@@ -91,12 +91,26 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
+private const val MAX_OTP_INPUT = 2048
+
 /** Prüft eine Eingabe (otpauth-Link oder geheimer Schlüssel) und liefert einen otpauth-Link. */
 fun normalizeOtpInput(input: String): String? {
     val text = input.trim()
-    if (text.isEmpty()) return null
+    // QR-Inhalte sind fremde Daten: Länge begrenzen, nur otpauth mit gültigem Schlüssel (Audit N5)
+    if (text.isEmpty() || text.length > MAX_OTP_INPUT) return null
     if (text.startsWith("otpauth://", ignoreCase = true)) {
-        return if (OtpEntryFields.parseOTPUri(text) != null) text else null
+        val secret = try {
+            android.net.Uri.parse(text).getQueryParameter("secret")
+        } catch (_: Exception) {
+            null
+        }
+        val clean = secret?.replace(" ", "")?.uppercase(Locale.ROOT)?.trimEnd('=')
+        if (clean.isNullOrEmpty() || clean.length < 16 || clean.length > 512 || !clean.all { it in 'A'..'Z' || it in '2'..'7' }) return null
+        return try {
+            if (OtpEntryFields.parseOTPUri(text) != null) text else null
+        } catch (_: Exception) {
+            null
+        }
     }
     val secret = text.replace(" ", "").replace("-", "").uppercase(Locale.ROOT).trimEnd('=')
     if (secret.length < 16 || !secret.all { it in 'A'..'Z' || it in '2'..'7' }) return null

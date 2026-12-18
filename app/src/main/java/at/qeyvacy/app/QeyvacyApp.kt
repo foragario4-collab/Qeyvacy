@@ -51,7 +51,7 @@ class QeyvacyApp : Application() {
         fun checkAutoLock(context: Context) {
             if (!Vault.isUnlocked) return
             val limit = Prefs.autoLockMinutes(context) * 60_000L
-            if (System.currentTimeMillis() - Vault.lastActivity >= limit) {
+            if (android.os.SystemClock.elapsedRealtime() - Vault.lastActivity >= limit) {
                 Vault.lock()
             }
         }

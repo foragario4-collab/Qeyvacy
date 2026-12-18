@@ -108,8 +108,11 @@ object Vault {
         _state.value = if (Prefs.fileUri(appContext) != null) VaultState.Locked else VaultState.NoFile
     }
 
+    fun appContextOrNull(): Context? = if (::appContext.isInitialized) appContext else null
+
     fun touch() {
-        lastActivity = System.currentTimeMillis()
+        // Laufzeituhr statt Uhrzeit: Zurückstellen der Uhr verlängert die Sperrzeit nicht (Audit M1)
+        lastActivity = android.os.SystemClock.elapsedRealtime()
     }
 
     /** Kennzeichen für den Tresor im privaten App-Speicher. */
@@ -182,7 +185,7 @@ object Vault {
             try {
                 val input = appContext.contentResolver.openInputStream(uri)
                     ?: throw VaultException("Die Datei kann nicht gelesen werden.")
-                input.use { inp -> FileOutputStream(tmp).use { out -> inp.copyTo(out) } }
+                copyLimited(input, tmp)
                 if (!looksLikeKeePass(tmp)) throw VaultException("Das ist keine KeePass-Datei (.kdbx).")
                 closeInternal()
                 replaceInternal(tmp)
@@ -204,7 +207,7 @@ object Vault {
         if (t == INTERNAL) return
         val tmp = File(vaultDir(), "import.tmp")
         try {
-            openInput(t).use { inp -> FileOutputStream(tmp).use { out -> inp.copyTo(out) } }
+            copyLimited(openInput(t), tmp)
             if (!looksLikeKeePass(tmp)) throw VaultException("Das ist keine KeePass-Datei (.kdbx).")
             replaceInternal(tmp)
             Prefs.setFile(appContext, INTERNAL, "Tresor.kdbx")
@@ -214,6 +217,28 @@ object Vault {
             throw e
         }
     }
+
+    /** Kopiert höchstens [MAX_IMPORT_BYTES] und nur, wenn genug Speicher frei bleibt (Audit N1). */
+    private fun copyLimited(input: InputStream, target: File) {
+        input.use { inp ->
+            FileOutputStream(target).use { out ->
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = inp.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > MAX_IMPORT_BYTES) throw VaultException("Die Datei ist zu groß (über 200 MB).")
+                    if (total % (8L * 1024 * 1024) < n && target.parentFile!!.usableSpace < 50L * 1024 * 1024) {
+                        throw VaultException("Zu wenig freier Speicher auf dem Handy.")
+                    }
+                    out.write(buf, 0, n)
+                }
+            }
+        }
+    }
+
+    private const val MAX_IMPORT_BYTES = 200L * 1024 * 1024
 
     /** Übernimmt eine bisher extern verknüpfte Datei in die App. */
     suspend fun moveIntoApp() = withContext(Dispatchers.IO) {
@@ -336,6 +361,7 @@ object Vault {
         mutex.withLock {
             val t = Prefs.fileUri(appContext)
                 ?: throw VaultException("Keine Tresor-Datei gewählt.")
+            UnlockGuard.blockedMessage(appContext)?.let { throw VaultException(it) }
             closeInternal()
             val attempts: List<CharArray?> = if (password.isEmpty()) listOf(null, CharArray(0)) else listOf(password)
             var lastError: Exception? = null
@@ -368,6 +394,7 @@ object Vault {
                     }
                     touch()
                     refreshInternal()
+                    UnlockGuard.reset(appContext)
                     _state.value = VaultState.Unlocked
                     return@withLock
                 } catch (e: Exception) {
@@ -376,6 +403,7 @@ object Vault {
                     lastError = mapped
                     val wrongPassword = e is InvalidCredentialsDatabaseException || e is HeaderHmacMismatchException
                     // Nur bei falschem Passwort die zweite Variante probieren
+                    if (wrongPassword && index == attempts.lastIndex) UnlockGuard.recordFailure(appContext)
                     if (!wrongPassword || index == attempts.lastIndex) throw mapped
                 } finally {
                     credential.clear()
@@ -403,10 +431,12 @@ object Vault {
 
     /** Prüft das Master-Passwort gegen den geöffneten Tresor (ohne neu zu entschlüsseln). */
     fun verifyPassword(password: CharArray): Boolean {
-        if (password.isEmpty()) {
-            return verifyCredential(null) || verifyCredential(CharArray(0))
-        }
-        return verifyCredential(password)
+        if (UnlockGuard.remainingMs(appContext) > 0L) return false
+        val ok = if (password.isEmpty()) {
+            verifyCredential(null) || verifyCredential(CharArray(0))
+        } else verifyCredential(password)
+        if (ok) UnlockGuard.reset(appContext) else UnlockGuard.recordFailure(appContext)
+        return ok
     }
 
     private fun verifyCredential(password: CharArray?): Boolean {

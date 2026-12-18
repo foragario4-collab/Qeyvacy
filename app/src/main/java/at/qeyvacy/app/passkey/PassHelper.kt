@@ -9,7 +9,7 @@
 package at.qeyvacy.app.passkey
 
 import android.content.Context
-import android.util.Log
+import at.qeyvacy.app.core.Log
 import androidx.credentials.provider.CallingAppInfo
 import at.qeyvacy.app.core.Origins
 import com.kunzisoft.encrypt.HashManager

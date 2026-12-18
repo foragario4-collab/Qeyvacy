@@ -457,17 +457,22 @@ private fun PickList(
     onPick: (EntryItem, Boolean) -> Unit
 ) {
     val matches = unlockedList
+    val pickerContext = androidx.compose.ui.platform.LocalContext.current
+    val recent = remember { Prefs.recentIds(pickerContext) }
     val others = if (allowOther) {
         val q = query.trim().lowercase()
         val target = nameHint.trim().lowercase()
         Vault.entries.value
             .filter { e -> otherFilter(e) && matches.none { it.id == e.id } }
             .filter { q.isEmpty() || it.title.lowercase().contains(q) || it.username.lowercase().contains(q) || it.host?.contains(q) == true }
-            // Einträge, deren Name zur App passt (z. B. „N26“), stehen ganz oben
-            .sortedByDescending { e ->
-                val t = e.title.lowercase()
-                target.isNotEmpty() && (t.contains(target) || target.contains(t))
-            }
+            // Einträge, deren Name zur App passt (z. B. „N26“), stehen ganz oben,
+            // danach die zuletzt benutzten (hilft im Browser, wo die Website unbekannt ist – Audit N3)
+            .sortedWith(
+                compareByDescending<EntryItem> { e ->
+                    val t = e.title.lowercase()
+                    target.isNotEmpty() && (t.contains(target) || target.contains(t))
+                }.thenBy { e -> recent.indexOf(e.id.toString()).let { if (it < 0) Int.MAX_VALUE else it } }
+            )
     } else emptyList()
 
     GText("Konto wählen", size = 20.sp, weight = FontWeight.Bold)

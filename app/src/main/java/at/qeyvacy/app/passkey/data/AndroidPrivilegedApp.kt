@@ -22,7 +22,7 @@ package at.qeyvacy.app.passkey.data
 
 import android.os.Build
 import android.os.Parcelable
-import android.util.Log
+import at.qeyvacy.app.core.Log
 import kotlinx.parcelize.Parcelize
 import org.json.JSONArray
 import org.json.JSONException

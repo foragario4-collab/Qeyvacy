@@ -98,16 +98,18 @@ object Prefs {
         sp(context).edit { putBoolean(KEY_COPY_OTP, value) }
 
     /** Zuletzt verwendete Einträge (nur die zufälligen IDs, keine Namen). */
-    fun recentIds(context: Context): List<String> =
-        sp(context).getString(KEY_RECENT, null)
-            ?.split(",")
-            ?.filter { it.isNotBlank() }
-            ?: emptyList()
+    fun recentIds(context: Context): List<String> {
+        val raw = sp(context).getString(KEY_RECENT, null) ?: return emptyList()
+        // Verschlüsselt abgelegt (Audit N2); ältere Klartext-Listen werden beim nächsten Speichern ersetzt
+        val plain = SecureText.decrypt(raw) ?: if (raw.contains('-')) raw else return emptyList()
+        return plain.split(",").filter { it.isNotBlank() }
+    }
 
     fun markRecent(context: Context, id: String) {
         val list = recentIds(context).toMutableList()
         list.remove(id)
         list.add(0, id)
-        sp(context).edit { putString(KEY_RECENT, list.take(30).joinToString(",")) }
+        val enc = SecureText.encrypt(list.take(30).joinToString(",")) ?: return
+        sp(context).edit { putString(KEY_RECENT, enc) }
     }
 }

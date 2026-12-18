@@ -84,12 +84,12 @@ fun VaultScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var filterName by rememberSaveable { mutableStateOf<String?>(null) }
     val filter = filterName?.let { VaultFilter.valueOf(it) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     var askBio by remember { mutableStateOf(PendingBio.password != null) }
 
     LaunchedEffect(Unit) {
         while (true) {
-            now = System.currentTimeMillis()
+            now = android.os.SystemClock.elapsedRealtime()
             delay(5_000)
         }
     }

@@ -17,7 +17,7 @@
 
 package at.qeyvacy.app.passkey.data
 
-import android.util.Log
+import at.qeyvacy.app.core.Log
 import com.kunzisoft.encrypt.Base64Helper
 import org.json.JSONException
 import org.json.JSONObject

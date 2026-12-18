@@ -22,7 +22,7 @@
 package at.qeyvacy.app.passkey
 
 import android.content.Intent
-import android.util.Log
+import at.qeyvacy.app.core.Log
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.GetPublicKeyCredentialOption

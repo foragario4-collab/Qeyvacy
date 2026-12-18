@@ -71,6 +71,7 @@ object QuickUnlock {
     suspend fun withPassword(password: CharArray): Result {
         return try {
             if (Vault.isUnlocked) {
+                UnlockGuard.blockedMessage(Vault.appContextOrNull() ?: return Result.Error("Fehler"))?.let { return Result.Error(it) }
                 if (Vault.verifyPassword(password)) {
                     Vault.touch()
                     Result.Ok

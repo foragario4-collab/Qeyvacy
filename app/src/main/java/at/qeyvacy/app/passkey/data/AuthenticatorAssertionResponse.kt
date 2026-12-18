@@ -20,7 +20,7 @@
  */
 package at.qeyvacy.app.passkey.data
 
-import android.util.Log
+import at.qeyvacy.app.core.Log
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import com.kunzisoft.encrypt.Base64Helper.Companion.b64Encode
 import com.kunzisoft.encrypt.Signature
