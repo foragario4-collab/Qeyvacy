@@ -154,12 +154,15 @@ open class VariantDictionary : Serializable {
                     break
                 }
                 val nameLen = inputStream.readBytes4ToUInt().toInt()
+                // Qeyvacy: Längen begrenzen (präparierte Dateien)
+                if (nameLen < 0 || nameLen > 1024 * 1024) throw IOException("Invalid format")
                 val nameBuf = inputStream.readBytesLength(nameLen)
                 if (nameLen != nameBuf.size) {
                     throw IOException("Invalid format")
                 }
                 val name = String(nameBuf, UTF8Charset)
                 val valueLen = inputStream.readBytes4ToUInt().toInt()
+                if (valueLen < 0 || valueLen > 1024 * 1024) throw IOException("Invalid format")
                 val valueBuf = inputStream.readBytesLength(valueLen)
                 if (valueLen != valueBuf.size) {
                     throw IOException("Invalid format")

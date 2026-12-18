@@ -21,6 +21,7 @@ package com.kunzisoft.keepass.stream
 
 import com.kunzisoft.encrypt.HashManager
 import com.kunzisoft.keepass.utils.readBytes4ToUInt
+import com.kunzisoft.keepass.utils.MAX_STREAM_BLOCK_SIZE
 import com.kunzisoft.keepass.utils.readBytesLength
 import java.io.IOException
 import java.io.InputStream
@@ -88,7 +89,9 @@ class HashedBlockInputStream(private val baseStream: InputStream) : InputStream(
             throw IOException("Invalid data format")
         }
 
-        val bufferSize = baseStream.readBytes4ToUInt().toInt()
+        val rawSize = baseStream.readBytes4ToUInt()
+        if (rawSize > MAX_STREAM_BLOCK_SIZE.toUInt()) throw IOException("Block too large")
+        val bufferSize = rawSize.toInt()
         if (bufferSize == 0) {
             for (hash in 0 until HASH_SIZE) {
                 if (storedHash[hash].toInt() != 0) {

@@ -22,6 +22,7 @@ package com.kunzisoft.keepass.stream
 import com.kunzisoft.encrypt.HashManager
 import com.kunzisoft.keepass.utils.bytes4ToUInt
 import com.kunzisoft.keepass.utils.clear
+import com.kunzisoft.keepass.utils.MAX_STREAM_BLOCK_SIZE
 import com.kunzisoft.keepass.utils.readBytesLength
 import com.kunzisoft.keepass.utils.uLongTo8Bytes
 import java.io.IOException
@@ -97,6 +98,7 @@ class HmacBlockInputStream(private val baseStream: InputStream, private val veri
         val blockSize = bytes4ToUInt(pbBlockSize)
         bufferPos = 0
 
+        if (blockSize > MAX_STREAM_BLOCK_SIZE.toUInt()) throw IOException("Block too large")
         buffer = baseStream.readBytesLength(blockSize.toInt())
 
         if (verify) {

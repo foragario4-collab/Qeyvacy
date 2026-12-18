@@ -70,6 +70,8 @@ fun InputStream.readBytes(length: Int, bufferSize: Int = DEFAULT_BUFFER_SIZE,
             buffer = ByteArray(bufferLength)
         }
         read = this.read(buffer, 0, bufferLength)
+        // Qeyvacy: vorzeitiges Dateiende nicht als Daten weiterreichen
+        if (read < 0) throw java.io.EOFException("Unexpected end of file")
 
         // To get only the bytes read
         val optimizedBuffer: ByteArray = if (read >= 0 && buffer.size > read) {
@@ -118,13 +120,26 @@ fun InputStream.readBytesToCharArray(length: Int, replaceCRLF: Boolean = true): 
 
 @Throws(IOException::class)
 fun InputStream.readBytesLength(length: Int): ByteArray {
+    // Qeyvacy: negative Längen und vorzeitiges Dateiende sauber abweisen
+    // (vorher wurde -1 als Datenbyte 0xFF übernommen → Endlosschleife bei abgeschnittenen Dateien)
+    if (length < 0) throw IOException("Invalid length: $length")
     val buf = ByteArray(length)
-    // WARNING this.read(buf, 0, length) Doesn't work
-    for (i in 0 until length) {
-        buf[i] = this.read().toByte()
+    // Ein einzelnes read(buf, 0, length) kann weniger liefern – daher bis voll lesen
+    var off = 0
+    while (off < length) {
+        val r = this.read(buf, off, length - off)
+        if (r < 0) throw java.io.EOFException("Unexpected end of file")
+        if (r == 0) { // manche Streams liefern 0 statt zu blockieren → Einzelbyte
+            val b = this.read()
+            if (b < 0) throw java.io.EOFException("Unexpected end of file")
+            buf[off++] = b.toByte()
+        } else off += r
     }
     return buf
 }
+
+/** Qeyvacy: Obergrenze für einen Datenblock (KeePass schreibt 1 MiB). */
+const val MAX_STREAM_BLOCK_SIZE = 256 * 1024 * 1024
 
 @Throws(IOException::class)
 fun OutputStream.write4BytesUInt(value: UInt) {

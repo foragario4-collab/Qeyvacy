@@ -34,6 +34,7 @@ import com.kunzisoft.keepass.utils.bytes4ToUInt
 import com.kunzisoft.keepass.utils.bytes64ToULong
 import com.kunzisoft.keepass.utils.readBytes2ToUShort
 import com.kunzisoft.keepass.utils.readBytes4ToUInt
+import com.kunzisoft.keepass.utils.readBytesLength
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -117,22 +118,24 @@ class DatabaseHeaderKDBX(private val databaseV4: DatabaseKDBX) : DatabaseHeader(
 
     @Throws(IOException::class)
     private fun readHeaderField(dis: InputStream): Boolean {
-        val fieldID = dis.read().toByte()
+        val fieldIdRaw = dis.read()
+        // Qeyvacy: Dateiende im Kopf → Fehler statt Endlosschleife
+        if (fieldIdRaw < 0) throw java.io.EOFException("Header ended early.")
+        val fieldID = fieldIdRaw.toByte()
 
         val fieldSize: Int = if (version < FILE_VERSION_40) {
             dis.readBytes2ToUShort()
         } else {
             dis.readBytes4ToUInt().toInt()
         }
+        // Kopf-Felder sind klein; riesige oder negative Längen sind eine kaputte/präparierte Datei
+        if (fieldSize < 0 || fieldSize > MAX_HEADER_FIELD_SIZE) {
+            throw IOException("Invalid header field size: $fieldSize")
+        }
 
         var fieldData: ByteArray? = null
         if (fieldSize > 0) {
-            fieldData = ByteArray(fieldSize)
-
-            val readSize = dis.read(fieldData)
-            if (readSize != fieldSize) {
-                throw IOException("Header ended early.")
-            }
+            fieldData = dis.readBytesLength(fieldSize)
         }
 
         if (fieldID == PwDbHeaderV4Fields.EndOfHeader)
@@ -234,6 +237,9 @@ class DatabaseHeaderKDBX(private val databaseV4: DatabaseKDBX) : DatabaseHeader(
     }
 
     companion object {
+        /** Qeyvacy: Obergrenze für ein einzelnes Kopf-Feld (KDF-Parameter, Public Custom Data …) */
+        const val MAX_HEADER_FIELD_SIZE = 1024 * 1024
+
 
         val DBSIG_1: UInt = 0x9AA2D903u
         val DBSIG_PRE2: UInt = 0xB54BFB66u

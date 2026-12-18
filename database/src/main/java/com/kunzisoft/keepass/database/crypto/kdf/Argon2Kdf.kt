@@ -61,6 +61,11 @@ class Argon2Kdf(private val type: Type) : KdfEngine() {
         }
         if (!limits.isMemorySufficient(validated.memory, Limits.LimitOperationType.KDF))
             throw KDFMemoryDatabaseException()
+        // Qeyvacy: Arbeitsbudget gegen manipulierte Dateien, die das Entsperren endlos blockieren
+        val memMiB = validated.memory / (1024uL * 1024uL)
+        if (validated.iterations > MAX_OPEN_ITERATIONS
+            || memMiB.coerceAtLeast(1uL) * validated.iterations > MAX_OPEN_WORK_MIB)
+            throw KDFIterationDatabaseException()
     }
 
     @Throws(IOException::class)
@@ -241,6 +246,10 @@ class Argon2Kdf(private val type: Type) : KdfEngine() {
         private const val PARAM_VERSION = "V" // UInt32
         private const val PARAM_SECRET_KEY = "K" // byte[]
         private const val PARAM_ASSOC_DATA = "A" // byte[]
+
+        /** Qeyvacy: max. Durchläufe und Speicher×Durchläufe (MiB) beim Öffnen. */
+        private val MAX_OPEN_ITERATIONS: ULong = 10_000uL
+        private val MAX_OPEN_WORK_MIB: ULong = 256uL * 1024uL
 
         private const val MIN_VERSION: UInt = 0x10u
         private const val MAX_VERSION: UInt = 0x13u

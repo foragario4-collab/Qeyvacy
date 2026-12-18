@@ -21,6 +21,7 @@ package com.kunzisoft.keepass.database.crypto.kdf
 
 import com.kunzisoft.encrypt.HashManager
 import com.kunzisoft.encrypt.aes.AESTransformer
+import com.kunzisoft.keepass.database.exception.KDFIterationDatabaseException
 import com.kunzisoft.keepass.utils.bytes16ToUuid
 import java.io.IOException
 import java.util.UUID
@@ -41,7 +42,9 @@ class AesKdf : KdfEngine() {
 
     @Throws(SecurityException::class)
     override fun checkLimits(limits: Limits) {
-        getValidatedRounds()
+        // Qeyvacy: Obergrenze gegen manipulierte Dateien, die das Entsperren endlos blockieren
+        if (getValidatedRounds() > MAX_OPEN_ROUNDS)
+            throw KDFIterationDatabaseException()
     }
 
     @Throws(IOException::class)
@@ -102,6 +105,9 @@ class AesKdf : KdfEngine() {
     }
 
     companion object {
+        /** Qeyvacy: max. AES-Runden beim Öffnen (Desktop-Standard liegt weit darunter). */
+        private val MAX_OPEN_ROUNDS: ULong = 1_000_000_000uL
+
 
         val CIPHER_UUID: UUID = bytes16ToUuid(
                 byteArrayOf(0xC9.toByte(),

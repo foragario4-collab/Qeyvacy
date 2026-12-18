@@ -220,9 +220,9 @@ class DatabaseInputKDBX(database: DatabaseKDBX)
             val xmlPullParserFactory = XmlPullParserFactory.newInstance().apply {
                 isNamespaceAware = false
             }
-            val xmlPullParser = xmlPullParserFactory.newPullParser().apply {
-                setInput(inputStreamXml, null)
-            }
+            val xmlPullParser = XmlGuard.Parser(xmlPullParserFactory.newPullParser().apply {
+                setInput(XmlGuard.guardProlog(inputStreamXml), "UTF-8")
+            })
             readDocumentStreamed(xmlPullParser)
 
             stopContentTimer()
@@ -244,10 +244,16 @@ class DatabaseInputKDBX(database: DatabaseKDBX)
 
         var readStream = true
         while (readStream) {
-            val fieldId = dataInputStream.read().toByte()
+            val fieldIdRaw = dataInputStream.read()
+            // Qeyvacy: Dateiende im inneren Kopf → Fehler statt Endlosschleife
+            if (fieldIdRaw < 0) throw CorruptedDatabaseException()
+            val fieldId = fieldIdRaw.toByte()
 
             val size = dataInputStream.readBytes4ToUInt().toInt()
             if (size < 0) throw CorruptedDatabaseException()
+            if (fieldId != DatabaseHeaderKDBX.PwDbInnerHeaderV4Fields.Binary &&
+                size > DatabaseHeaderKDBX.MAX_HEADER_FIELD_SIZE) throw CorruptedDatabaseException()
+            if (fieldId == DatabaseHeaderKDBX.PwDbInnerHeaderV4Fields.Binary && size < 1) throw CorruptedDatabaseException()
 
             var data = ByteArray(0)
             try {
@@ -274,7 +280,9 @@ class DatabaseInputKDBX(database: DatabaseKDBX)
                 }
                 DatabaseHeaderKDBX.PwDbInnerHeaderV4Fields.Binary -> {
                     // Read in a file
-                    val protectedFlag = dataInputStream.read().toByte() == DatabaseHeaderKDBX.KdbxBinaryFlags.Protected
+                    val flagRaw = dataInputStream.read()
+                    if (flagRaw < 0) throw CorruptedDatabaseException()
+                    val protectedFlag = flagRaw.toByte() == DatabaseHeaderKDBX.KdbxBinaryFlags.Protected
                     val byteLength = size - 1
                     // No compression at this level
                     val protectedBinary = mDatabase.buildNewBinaryAttachment(
