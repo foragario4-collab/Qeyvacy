@@ -1,0 +1,62 @@
+name: Sprachmodell Deutsch (primeline) veröffentlichen
+
+# Deutsch-optimiertes Parakeet-Modell (primeline/parakeet-primeline, CC BY 4.0) im sherpa-onnx-Format.
+# Wird geladen, per SHA-256 geprüft, mit einer deutschen Testaufnahme getestet und als eigenes Release abgelegt.
+on:
+  push:
+    branches: [ main ]
+    paths: [ '.github/workflows/voice-model-primeline.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Modell laden und prüfen
+        run: |
+          mkdir out
+          B=https://huggingface.co/heast13/kyrr-models/resolve/main/de-primeline-u8
+          for f in encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx tokens.txt; do
+            curl -fsSL -o out/$f "$B/$f"
+          done
+          cd out
+          printf '%s\n' \
+            "49596a2c9c20a224fd087b2c1dc8cdc5dfe3fb8d3ddd4eefb070d81e492c93d8  encoder.int8.onnx" \
+            "6b32c9339900086afd3d282eb40688ae19f3d106281e7731ee27ead1add8b29d  decoder.int8.onnx" \
+            "c84fcf848108531a7309ef65308dc5dc610091ce0fbde134f76bb0f6c42ca530  joiner.int8.onnx" \
+            "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d  tokens.txt" > ../sums.txt
+          sha256sum -c ../sums.txt
+          ls -la
+
+      - name: Mit deutscher Testaufnahme prüfen
+        run: |
+          pip install -q sherpa-onnx==2.0.4 numpy
+          curl -fsSL -o pk.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8.tar.bz2
+          tar xjf pk.tar.bz2 sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8/test_wavs/de.wav
+          python3 - <<'PY'
+          import sherpa_onnx, wave, numpy as np, time
+          r = sherpa_onnx.OfflineRecognizer.from_transducer(encoder="out/encoder.int8.onnx", decoder="out/decoder.int8.onnx",
+              joiner="out/joiner.int8.onnx", tokens="out/tokens.txt", model_type="nemo_transducer", num_threads=2)
+          w = wave.open("sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8/test_wavs/de.wav")
+          a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+          s = r.create_stream(); s.accept_waveform(w.getframerate(), a); t = time.time(); r.decode_stream(s)
+          text = s.result.text
+          print("Ergebnis:", text, round(time.time() - t, 2), "s")
+          assert "Wurst" in text and "Ende" in text, "Testaufnahme nicht erkannt"
+          PY
+
+      - name: Als Release ablegen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: voice-primeline-de
+          name: Sprachmodell Deutsch (Parakeet primeline)
+          body: |
+            Deutsch-optimiertes Sprachmodell für die Spracheingabe der Qeyvacy-Tastatur.
+            primeline/parakeet-primeline (CC BY 4.0), Feinabstimmung von NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0),
+            sherpa-onnx-Export aus heast13/kyrr-models. Dieses Release ist keine App-Version.
+          files: out/*
+          make_latest: false
