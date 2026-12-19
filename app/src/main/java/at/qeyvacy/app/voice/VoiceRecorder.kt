@@ -90,7 +90,7 @@ class VoiceRecorder(
 
     companion object {
         const val MAX_SECONDS = 60
-        private const val END_SILENCE_MS = 1800
+        private const val END_SILENCE_MS = 2500
         private const val NO_SPEECH_MS = 6000
     }
 }

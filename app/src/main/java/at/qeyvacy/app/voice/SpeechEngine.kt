@@ -40,7 +40,7 @@ object SpeechEngine {
         if (!spec.isInstalled(context)) return false
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         fun f(name: String) = spec.file(context, name).absolutePath
-        val model = if (spec === VoiceModel.PARAKEET) {
+        val model = if (spec === VoiceModel.PARAKEET || spec === VoiceModel.PRIMELINE) {
             OfflineModelConfig(
                 transducer = OfflineTransducerModelConfig(
                     encoder = f("encoder.int8.onnx"),

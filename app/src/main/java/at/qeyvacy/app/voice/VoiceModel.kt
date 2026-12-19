@@ -105,6 +105,16 @@ object VoiceModel {
         )
     )
 
+    /** Deutsch, auf Deutsch feinabgestimmtes Parakeet (primeline/parakeet-primeline, CC BY 4.0) – deutlich genauer. */
+    val PRIMELINE = VoiceSpec(
+        "primeline-de", "voice-primeline-de", listOf(
+            VoiceSpec.Part("encoder.int8.onnx", 881_596_736L, "49596a2c9c20a224fd087b2c1dc8cdc5dfe3fb8d3ddd4eefb070d81e492c93d8"),
+            VoiceSpec.Part("decoder.int8.onnx", 11_845_274L, "6b32c9339900086afd3d282eb40688ae19f3d106281e7731ee27ead1add8b29d"),
+            VoiceSpec.Part("joiner.int8.onnx", 6_355_277L, "c84fcf848108531a7309ef65308dc5dc610091ce0fbde134f76bb0f6c42ca530"),
+            VoiceSpec.Part("tokens.txt", 93_939L, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"),
+        )
+    )
+
     /** Feste Sprache: schreibt immer in der gewählten Sprache (NVIDIA Canary 180M Flash, CC BY 4.0). */
     val CANARY = VoiceSpec(
         "canary-180m", "voice-canary-180m", listOf(
@@ -126,7 +136,11 @@ object VoiceModel {
     fun language(context: Context): String = at.qeyvacy.app.core.Prefs.voiceLang(context)
 
     /** Das Modell, das für die eingestellte Sprache gebraucht wird. */
-    fun specFor(lang: String): VoiceSpec = if (lang == "auto") PARAKEET else CANARY
+    fun specFor(lang: String): VoiceSpec = when (lang) {
+        "auto" -> PARAKEET
+        "de" -> PRIMELINE
+        else -> CANARY
+    }
 
     fun current(context: Context): VoiceSpec = specFor(language(context))
 

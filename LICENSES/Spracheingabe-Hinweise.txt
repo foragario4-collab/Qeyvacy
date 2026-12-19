@@ -9,3 +9,5 @@ Spracheingabe der Qeyvacy-Tastatur
 - Sprachmodell für feste Sprache: NVIDIA Canary 180M Flash, Lizenz CC BY 4.0
   (https://huggingface.co/nvidia/canary-180m-flash), ONNX-int8-Export von sherpa-onnx.
   Wird ebenfalls nur bei Bedarf einmal geladen.
+- Sprachmodell Deutsch: primeline/parakeet-primeline (CC BY 4.0), Feinabstimmung von NVIDIA
+  Parakeet TDT 0.6B v3 (CC BY 4.0); sherpa-onnx-Export aus heast13/kyrr-models. Nur bei Bedarf geladen.
