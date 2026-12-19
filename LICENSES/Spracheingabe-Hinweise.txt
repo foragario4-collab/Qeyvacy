@@ -6,3 +6,6 @@ Spracheingabe der Qeyvacy-Tastatur
 - Sprachmodell: NVIDIA Parakeet TDT 0.6B v3, Lizenz CC BY 4.0
   (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), ONNX-int8-Export von sherpa-onnx.
   Wird nicht mit der App ausgeliefert, sondern bei Bedarf einmal geladen.
+- Sprachmodell für feste Sprache: NVIDIA Canary 180M Flash, Lizenz CC BY 4.0
+  (https://huggingface.co/nvidia/canary-180m-flash), ONNX-int8-Export von sherpa-onnx.
+  Wird ebenfalls nur bei Bedarf einmal geladen.

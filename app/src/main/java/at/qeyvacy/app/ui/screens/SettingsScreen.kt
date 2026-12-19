@@ -95,6 +95,8 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     var confirmClearWords by remember { mutableStateOf(false) }
     var kbMic by remember { mutableStateOf(Prefs.kbBool(context, "mic", true)) }
     var voiceReady by remember { mutableStateOf(at.qeyvacy.app.voice.VoiceModel.isInstalled(context)) }
+    var voiceLang by remember { mutableStateOf(Prefs.voiceLang(context)) }
+    var voiceLangMenu by remember { mutableStateOf(false) }
     var confirmDeleteVoice by remember { mutableStateOf(false) }
     // Nach der Einrichtung (eigenes Fenster) den Status neu lesen
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -368,11 +370,30 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                     Prefs.setKbBool(context, "mic", kbMic)
                 }
                 RowDivider()
+                Box {
+                    ValueRow("Sprache", "D", Glass.Blue, at.qeyvacy.app.voice.VoiceModel.LANGUAGES[voiceLang] ?: "") { voiceLangMenu = true }
+                    MaterialTheme(colorScheme = darkColorScheme(surface = Color(0xFF1E2028), surfaceContainer = Color(0xFF1E2028))) {
+                        DropdownMenu(expanded = voiceLangMenu, onDismissRequest = { voiceLangMenu = false }) {
+                            at.qeyvacy.app.voice.VoiceModel.LANGUAGES.forEach { (code, name) ->
+                                DropdownMenuItem(
+                                    text = { GText(name, size = 15.sp) },
+                                    onClick = {
+                                        voiceLang = code
+                                        Prefs.setVoiceLang(context, code)
+                                        voiceReady = at.qeyvacy.app.voice.VoiceModel.isInstalled(context)
+                                        voiceLangMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                RowDivider()
                 ValueRow(
                     "Sprachmodell",
                     "S",
                     Glass.Teal,
-                    if (voiceReady) "Geladen" else "Laden (${at.qeyvacy.app.voice.VoiceModel.totalBytes / (1024 * 1024)} MB)"
+                    if (voiceReady) "Geladen" else "Laden (${at.qeyvacy.app.voice.VoiceModel.specFor(voiceLang).totalMb} MB)"
                 ) {
                     if (voiceReady) confirmDeleteVoice = true
                     else try {
@@ -383,7 +404,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
             }
 
             GText(
-                "Sprache wird nur auf diesem Handy erkannt (Parakeet v3, 25 Sprachen) – Audio wird nie gespeichert oder gesendet. In Passwortfeldern gibt es kein Mikrofon.",
+                "Mit fester Sprache schreibt die Spracheingabe immer in dieser Sprache. „Automatisch“ erkennt 25 Sprachen selbst. Erkannt wird nur auf diesem Handy – Audio wird nie gespeichert oder gesendet. In Passwortfeldern gibt es kein Mikrofon.",
                 size = 13.sp,
                 color = Glass.Tertiary,
                 lineHeight = 18.sp,
@@ -528,7 +549,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
             destructive = true,
             onConfirm = {
                 confirmDeleteVoice = false
-                at.qeyvacy.app.voice.VoiceModel.delete(context)
+                at.qeyvacy.app.voice.VoiceModel.current(context).delete(context)
                 voiceReady = false
                 toast("Sprachmodell gelöscht")
             },

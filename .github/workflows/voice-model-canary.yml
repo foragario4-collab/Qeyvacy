@@ -1,0 +1,44 @@
+name: Sprachmodell Canary veröffentlichen
+
+# Modell für die feste Sprache (Deutsch, Englisch, Spanisch, Französisch).
+# Eigenes Release, nicht „latest“ – das App-Update wird davon nicht berührt.
+on:
+  push:
+    branches: [ main ]
+    paths: [ '.github/workflows/voice-model-canary.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Modell laden und prüfen
+        run: |
+          curl -fsSL -o m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8.tar.bz2
+          tar xjf m.tar.bz2
+          mkdir out
+          D=sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8
+          cp $D/encoder.int8.onnx $D/decoder.int8.onnx $D/tokens.txt out/
+          cd out
+          printf '%s\n' \
+            "7a75b4e2a5857a6dcc0819503bbe3fad66943db4a3ccf21d3f27c633667d303f  encoder.int8.onnx" \
+            "e41a2ab9c0c2fe81a1e8ade5a45fb02a74bc4db7d1f91b89a54a25e2cf79cba2  decoder.int8.onnx" \
+            "2dae6fc7815f9640645e0c765522b278ee0cef49b482d91f6913e334628d3e77  tokens.txt" > ../sums.txt
+          sha256sum -c ../sums.txt
+          ls -la
+
+      - name: Als Release ablegen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: voice-canary-180m
+          name: Sprachmodell Canary 180M Flash
+          body: |
+            Sprachmodell für die Spracheingabe mit fester Sprache (Deutsch, Englisch, Spanisch, Französisch).
+            NVIDIA Canary 180M Flash (CC BY 4.0), ONNX-int8-Export von sherpa-onnx (Apache 2.0).
+            Dieses Release ist keine App-Version.
+          files: out/*
+          make_latest: false

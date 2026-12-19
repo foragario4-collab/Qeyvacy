@@ -97,7 +97,7 @@ class VoiceSetupActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         job = lifecycleScope.launch {
             try {
-                VoiceModel.download(this@VoiceSetupActivity) { got, total ->
+                VoiceModel.current(this@VoiceSetupActivity).download(this@VoiceSetupActivity) { got, total ->
                     progress = if (total > 0) got.toFloat() / total else 0f
                     loadedMb = got / (1024 * 1024)
                 }
@@ -166,10 +166,12 @@ class VoiceSetupActivity : ComponentActivity() {
                         ) { GIcon(GlassIcons.Close, Color(0xCCEBEBF5), 12.dp) }
                     }
                     GText("Spracheingabe", size = 22.sp, weight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    val totalMb = VoiceModel.totalBytes / (1024 * 1024)
+                    val spec = VoiceModel.current(this@VoiceSetupActivity)
+                    val totalMb = spec.totalMb
+                    val langName = VoiceModel.LANGUAGES[VoiceModel.language(this@VoiceSetupActivity)] ?: ""
                     when (step) {
                         Step.MODEL -> {
-                            Info("Deine Sprache wird nur auf diesem Handy erkannt – nichts wird gesendet. Dafür wird das Sprachmodell einmalig geladen (ca. $totalMb MB, WLAN empfohlen).")
+                            Info("Sprache: $langName. Deine Sprache wird nur auf diesem Handy erkannt – nichts wird gesendet. Dafür wird das Sprachmodell einmalig geladen (ca. $totalMb MB, WLAN empfohlen).")
                             PrimaryButton("Sprachmodell laden") { startDownload() }
                         }
                         Step.LOADING -> {

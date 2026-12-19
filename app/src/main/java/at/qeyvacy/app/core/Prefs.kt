@@ -66,6 +66,10 @@ object Prefs {
     fun lastBackup(context: Context): Long = sp(context).getLong(KEY_LAST_BACKUP, 0L)
     fun setLastBackup(context: Context, time: Long) = sp(context).edit { putLong(KEY_LAST_BACKUP, time) }
 
+    // ---- Spracheingabe ----
+    fun voiceLang(context: Context): String = sp(context).getString("voice_lang", "auto") ?: "auto"
+    fun setVoiceLang(context: Context, lang: String) = sp(context).edit { putString("voice_lang", lang) }
+
     // ---- Update ----
     fun autoUpdate(context: Context): Boolean = sp(context).getBoolean("auto_update", true)
     fun setAutoUpdate(context: Context, on: Boolean) = sp(context).edit { putBoolean("auto_update", on) }

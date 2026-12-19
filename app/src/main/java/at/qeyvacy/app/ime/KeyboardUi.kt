@@ -649,6 +649,7 @@ private fun VoiceBar(s: KbState, onTap: () -> Unit) {
         msg != null && s.voice == 0 -> msg
         s.voice == 1 -> "Wird vorbereitet …"
         s.voice == 3 -> "Wird erkannt …"
+        s.voiceLangName.isNotEmpty() -> "Ich höre zu · ${s.voiceLangName}"
         else -> "Ich höre zu …"
     }
     val level by animateFloatAsState(

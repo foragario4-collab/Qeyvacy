@@ -795,6 +795,8 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         commitComposing(autocorrect = false, trailing = "")
         hideFreshClip()
+        val lang = at.qeyvacy.app.voice.VoiceModel.language(this)
+        state.voiceLangName = if (lang == "auto") "" else at.qeyvacy.app.voice.VoiceModel.LANGUAGES[lang].orEmpty()
         voiceReleaseJob?.cancel()
         voiceMsgJob?.cancel()
         state.voiceMsg = null

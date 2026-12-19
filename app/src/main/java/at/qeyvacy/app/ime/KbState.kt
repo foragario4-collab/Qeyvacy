@@ -57,6 +57,8 @@ class KbState {
     var voiceLevel by mutableFloatStateOf(0f)
     var voiceMsg by mutableStateOf<String?>(null)
     var micKey by mutableStateOf(true)
+    /** Feste Sprache der Spracheingabe zur Anzeige, leer = automatisch */
+    var voiceLangName by mutableStateOf("")
     /** 0 = Zuletzt kopiert, 1 = Angeheftet */
     var clipTab by mutableIntStateOf(0)
     /** Lang gedrückter Eintrag (zeigt Aktionen) */

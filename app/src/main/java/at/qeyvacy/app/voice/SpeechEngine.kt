@@ -8,6 +8,7 @@ package at.qeyvacy.app.voice
 
 import android.content.Context
 import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineCanaryModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
@@ -23,29 +24,59 @@ object SpeechEngine {
 
     val isLoaded: Boolean get() = recognizer != null
 
-    /** Lädt das Modell (dauert ein paar Sekunden, ca. 700 MB Arbeitsspeicher). Nicht im UI-Thread aufrufen. */
+    private var loadedKey: String? = null
+
+    /**
+     * Lädt das Modell für die eingestellte Sprache (dauert ein paar Sekunden). Nicht im UI-Thread aufrufen.
+     * Wurde die Sprache geändert, wird das passende Modell neu geladen.
+     */
     fun load(context: Context): Boolean = synchronized(lock) {
-        if (recognizer != null) return true
-        if (!VoiceModel.isInstalled(context)) return false
+        val lang = VoiceModel.language(context)
+        val spec = VoiceModel.specFor(lang)
+        if (recognizer != null && loadedKey == lang) return true
+        recognizer?.release()
+        recognizer = null
+        loadedKey = null
+        if (!spec.isInstalled(context)) return false
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-        val config = OfflineRecognizerConfig(
-            featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
-            modelConfig = OfflineModelConfig(
+        fun f(name: String) = spec.file(context, name).absolutePath
+        val model = if (spec === VoiceModel.PARAKEET) {
+            OfflineModelConfig(
                 transducer = OfflineTransducerModelConfig(
-                    encoder = VoiceModel.file(context, "encoder.int8.onnx").absolutePath,
-                    decoder = VoiceModel.file(context, "decoder.int8.onnx").absolutePath,
-                    joiner = VoiceModel.file(context, "joiner.int8.onnx").absolutePath,
+                    encoder = f("encoder.int8.onnx"),
+                    decoder = f("decoder.int8.onnx"),
+                    joiner = f("joiner.int8.onnx"),
                 ),
-                tokens = VoiceModel.file(context, "tokens.txt").absolutePath,
+                tokens = f("tokens.txt"),
                 modelType = "nemo_transducer",
                 numThreads = threads,
                 debug = false,
                 provider = "cpu",
-            ),
+            )
+        } else {
+            // Canary schreibt immer in der gewählten Sprache (Quelle = Ziel)
+            OfflineModelConfig(
+                canary = OfflineCanaryModelConfig(
+                    encoder = f("encoder.int8.onnx"),
+                    decoder = f("decoder.int8.onnx"),
+                    srcLang = lang,
+                    tgtLang = lang,
+                    usePnc = true,
+                ),
+                tokens = f("tokens.txt"),
+                numThreads = threads,
+                debug = false,
+                provider = "cpu",
+            )
+        }
+        val config = OfflineRecognizerConfig(
+            featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
+            modelConfig = model,
             decodingMethod = "greedy_search",
         )
         return try {
             recognizer = OfflineRecognizer(null, config)
+            loadedKey = lang
             true
         } catch (_: Throwable) {
             recognizer = null
@@ -70,5 +101,6 @@ object SpeechEngine {
     fun release() = synchronized(lock) {
         recognizer?.release()
         recognizer = null
+        loadedKey = null
     }
 }
