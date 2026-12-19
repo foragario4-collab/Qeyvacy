@@ -34,7 +34,8 @@ import javax.net.ssl.HttpsURLConnection
  * In-App-Update über GitHub Releases.
  *
  * Sicherheitsregeln:
- * - Netzwerk nur, wenn du ausdrücklich auf „Nach Update suchen“ tippst – nie im Hintergrund.
+ * - Netzwerk nur beim Tippen auf „Nach Update suchen“ oder – wenn eingeschaltet – höchstens alle
+ *   6 Stunden beim Öffnen von Qeyvacy. Nie aus der Tastatur oder dem Ausfüllen heraus.
  * - Nur HTTPS und nur zu GitHub-Adressen; Weiterleitungen werden einzeln geprüft.
  * - Es wird nichts aus dem Tresor gesendet; die Anfrage enthält nur die Release-Abfrage.
  * - Die geladene APK wird nur installiert, wenn Paketname und Signatur exakt mit der
@@ -96,8 +97,17 @@ object Updater {
     suspend fun download(context: Context, release: Release, progress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "update").apply { mkdirs() }
-            dir.listFiles()?.forEach { it.delete() }
             val file = File(dir, APK_NAME)
+            // Schon fertig geladen (z. B. beim automatischen Prüfen)? Dann nur neu prüfen und gleich verwenden.
+            if (file.exists() && (release.size <= 0 || file.length() == release.size)) {
+                try {
+                    verify(context, file, release)
+                    progress(1f)
+                    return@withContext file
+                } catch (_: UpdateException) {
+                }
+            }
+            dir.listFiles()?.forEach { it.delete() }
             try {
                 open(release.apkUrl, accept = "application/octet-stream").use { input ->
                     FileOutputStream(file).use { out ->
@@ -130,6 +140,9 @@ object Updater {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(apk.length())
+            // Ohne Nachfrage, wo Android das erlaubt (Qeyvacy aktualisiert sich selbst).
+            // Sonst fragt Android wie bisher einmal nach.
+            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
         try {
@@ -153,6 +166,46 @@ object Updater {
             throw UpdateException("Installation konnte nicht gestartet werden.")
         }
     }
+
+    @Volatile
+    var running = false
+        private set
+
+    /**
+     * Prüfen → laden → installieren in einem Zug, ohne Zwischenfragen.
+     * [status] bekommt kurze Texte für die Anzeige, [progress] 0..1 beim Laden.
+     * Gibt false zurück, wenn Qeyvacy schon aktuell ist.
+     */
+    suspend fun updateNow(context: Context, status: (String) -> Unit = {}, progress: (Float) -> Unit = {}): Boolean {
+        if (running) return false
+        running = true
+        try {
+            val release = check() ?: return false
+            status("Version ${release.versionName} wird geladen …")
+            val apk = download(context, release, progress)
+            status("Version ${release.versionName} wird installiert …")
+            install(context, apk)
+            return true
+        } finally {
+            running = false
+        }
+    }
+
+    /** Beim Öffnen der App: höchstens alle 6 Stunden still prüfen und gleich aktualisieren. */
+    suspend fun autoUpdateIfDue(context: Context, status: (String) -> Unit) {
+        if (!Prefs.autoUpdate(context) || running) return
+        val now = System.currentTimeMillis()
+        val last = Prefs.lastUpdateCheck(context)
+        if (now - last in 0 until AUTO_INTERVAL_MS) return
+        Prefs.setLastUpdateCheck(context, now)
+        try {
+            updateNow(context, status)
+        } catch (_: Exception) {
+            // Still: beim nächsten Öffnen nach 6 Std. wieder versuchen
+        }
+    }
+
+    private const val AUTO_INTERVAL_MS = 6L * 60 * 60 * 1000
 
     fun clearCache(context: Context) {
         File(context.cacheDir, "update").listFiles()?.forEach { it.delete() }

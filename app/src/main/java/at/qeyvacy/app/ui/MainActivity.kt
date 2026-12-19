@@ -12,6 +12,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
 import at.qeyvacy.app.QeyvacyApp
 import at.qeyvacy.app.core.Vault
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
 
@@ -32,6 +34,12 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         QeyvacyApp.checkAutoLock(this)
+        // Automatisch aktualisieren (höchstens alle 6 Std., abschaltbar in den Einstellungen)
+        lifecycleScope.launch {
+            at.qeyvacy.app.core.Updater.autoUpdateIfDue(this@MainActivity) { msg ->
+                android.widget.Toast.makeText(this@MainActivity, msg, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     override fun onUserInteraction() {

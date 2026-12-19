@@ -130,6 +130,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     var updateBusy by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableStateOf<Float?>(null) }
     var updateOffer by remember { mutableStateOf<Updater.Release?>(null) }
+    var autoUpdate by remember { mutableStateOf(Prefs.autoUpdate(context)) }
     var lastBackup by remember { mutableStateOf(Prefs.lastBackup(context)) }
     var confirmImport by remember { mutableStateOf(false) }
     var confirmMove by remember { mutableStateOf(false) }
@@ -405,26 +406,39 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 ValueRow(
                     "Nach Update suchen", "U", Glass.Blue,
                     when {
+                        updateBusy && (updateProgress ?: 0f) >= 1f -> "Installiert …"
                         updateBusy && updateProgress != null -> "Lädt ${(updateProgress!! * 100).toInt()} %"
                         updateBusy -> "Prüfe …"
                         else -> "Version ${at.qeyvacy.app.BuildConfig.VERSION_NAME}"
                     },
                     showChevron = !updateBusy
                 ) {
-                    if (updateBusy) return@ValueRow
+                    if (updateBusy || Updater.running) return@ValueRow
                     updateBusy = true
                     updateProgress = null
                     scope.launch {
                         try {
-                            val release = Updater.check()
-                            if (release == null) toast("Qeyvacy ist aktuell")
-                            else updateOffer = release
+                            // Gibt es eine neue Version, wird sie gleich geladen und installiert – ohne Zwischenfrage
+                            Prefs.setLastUpdateCheck(context, System.currentTimeMillis())
+                            val updated = Updater.updateNow(
+                                context,
+                                progress = { p ->
+                                    if (updateProgress == null || (p * 100).toInt() != (updateProgress!! * 100).toInt()) updateProgress = p
+                                }
+                            )
+                            if (!updated) toast("Qeyvacy ist aktuell")
                         } catch (e: Exception) {
-                            toast(e.message ?: "Update-Suche fehlgeschlagen.")
+                            toast(e.message ?: "Update fehlgeschlagen.")
                         } finally {
                             updateBusy = false
+                            updateProgress = null
                         }
                     }
+                }
+                RowDivider()
+                SwitchRow("Automatisch aktualisieren", "A", Glass.Blue, autoUpdate) {
+                    autoUpdate = !autoUpdate
+                    Prefs.setAutoUpdate(context, autoUpdate)
                 }
                 RowDivider()
                 ValueRow("Lizenz & Quellen", "i", Glass.Graphite, "GPL v3", onClick = onLicense)
