@@ -1,0 +1,8 @@
+Spracheingabe der Qeyvacy-Tastatur
+
+- sherpa-onnx (k2-fsa), Version 2.0.4 – Apache License 2.0, siehe Apache-2.0-sherpa-onnx.txt.
+  Enthalten: Kotlin-API-Dateien unter app/src/main/java/com/k2fsa/sherpa/onnx und die
+  arm64-Bibliotheken (libsherpa-onnx-*.so, libonnxruntime.so – ONNX Runtime, MIT-Lizenz).
+- Sprachmodell: NVIDIA Parakeet TDT 0.6B v3, Lizenz CC BY 4.0
+  (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), ONNX-int8-Export von sherpa-onnx.
+  Wird nicht mit der App ausgeliefert, sondern bei Bedarf einmal geladen.

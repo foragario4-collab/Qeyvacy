@@ -31,6 +31,14 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
+      - name: sherpa-onnx (Spracherkennung) holen und prüfen
+        run: |
+          curl -fsSL -o sherpa.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar
+          echo "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc  sherpa.aar" | sha256sum -c
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          unzip -o -j sherpa.aar 'jni/arm64-v8a/*.so' -d app/src/main/jniLibs/arm64-v8a
+          ls -la app/src/main/jniLibs/arm64-v8a
+
       - name: Gradle einrichten
         uses: gradle/actions/setup-gradle@v4
 
@@ -72,7 +80,7 @@ jobs:
           APK="$(ls out/*.apk | head -1)"
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$APK" | tee perms.txt
           # Nur diese Berechtigungen sind erlaubt – alles andere bricht den Build ab
-          ALLOWED="INTERNET|REQUEST_INSTALL_PACKAGES|USE_BIOMETRIC|USE_FINGERPRINT|CAMERA|at.qeyvacy.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+          ALLOWED="INTERNET|REQUEST_INSTALL_PACKAGES|USE_BIOMETRIC|USE_FINGERPRINT|CAMERA|RECORD_AUDIO|at.qeyvacy.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
           EXTRA="$(grep -oE "name='[^']+'" perms.txt | sed -E "s/name='(android.permission.)?//; s/'$//" | grep -vE "^($ALLOWED)$" | grep -v "^at.qeyvacy.app$" || true)"
           if [ -n "$EXTRA" ]; then
             echo "::error::Unerwartete Berechtigung(en): $EXTRA"

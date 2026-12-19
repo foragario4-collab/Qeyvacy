@@ -93,6 +93,18 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     var kbLearn by remember { mutableStateOf(Prefs.kbBool(context, "learn")) }
     var kbNumRow by remember { mutableStateOf(Prefs.kbBool(context, "numrow", false)) }
     var confirmClearWords by remember { mutableStateOf(false) }
+    var kbMic by remember { mutableStateOf(Prefs.kbBool(context, "mic", true)) }
+    var voiceReady by remember { mutableStateOf(at.qeyvacy.app.voice.VoiceModel.isInstalled(context)) }
+    var confirmDeleteVoice by remember { mutableStateOf(false) }
+    // Nach der Einrichtung (eigenes Fenster) den Status neu lesen
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) voiceReady = at.qeyvacy.app.voice.VoiceModel.isInstalled(context)
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
     var kbSize by remember { mutableStateOf(Prefs.kbSize(context)) }
     var kbGap by remember { mutableStateOf(Prefs.kbGap(context)) }
     var minutes by remember { mutableIntStateOf(Prefs.autoLockMinutes(context)) }
@@ -349,6 +361,34 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 ) {}
             }
 
+            Section("Spracheingabe") {
+                SwitchRow("Mikrofon-Taste", "M", Glass.Red, kbMic) {
+                    kbMic = !kbMic
+                    Prefs.setKbBool(context, "mic", kbMic)
+                }
+                RowDivider()
+                ValueRow(
+                    "Sprachmodell",
+                    "S",
+                    Glass.Teal,
+                    if (voiceReady) "Geladen" else "Laden (${at.qeyvacy.app.voice.VoiceModel.totalBytes / (1024 * 1024)} MB)"
+                ) {
+                    if (voiceReady) confirmDeleteVoice = true
+                    else try {
+                        context.startActivity(Intent(context, at.qeyvacy.app.voice.VoiceSetupActivity::class.java))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            GText(
+                "Sprache wird nur auf diesem Handy erkannt (Parakeet v3, 25 Sprachen) – Audio wird nie gespeichert oder gesendet. In Passwortfeldern gibt es kein Mikrofon.",
+                size = 13.sp,
+                color = Glass.Tertiary,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+
             GText(
                 "Die Tastatur sendet nichts und lernt nie aus Passwortfeldern. Gelernte Wörter bleiben verschlüsselt auf diesem Handy.",
                 size = 13.sp,
@@ -462,6 +502,23 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 toast("Gelernte Wörter gelöscht")
             },
             onDismiss = { confirmClearWords = false }
+        )
+    }
+
+    if (confirmDeleteVoice) {
+        GlassDialog(
+            title = "Sprachmodell löschen?",
+            text = "Gibt den Speicher frei. Für die Spracheingabe muss es dann wieder geladen werden.",
+            confirm = "Löschen",
+            dismiss = "Abbrechen",
+            destructive = true,
+            onConfirm = {
+                confirmDeleteVoice = false
+                at.qeyvacy.app.voice.VoiceModel.delete(context)
+                voiceReady = false
+                toast("Sprachmodell gelöscht")
+            },
+            onDismiss = { confirmDeleteVoice = false }
         )
     }
 

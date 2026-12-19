@@ -28,6 +28,8 @@ interface KbActions {
     fun togglePin(c: Clip)
     fun deleteClip(c: Clip)
     fun moveClip(c: Clip, delta: Int)
+    /** Mikrofon: Spracheingabe starten bzw. beenden */
+    fun mic() {}
 }
 
 /** Vorschau: Tasten reagieren optisch, schreiben aber nichts. */

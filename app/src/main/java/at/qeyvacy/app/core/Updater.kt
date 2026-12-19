@@ -192,7 +192,7 @@ object Updater {
     }
 
     /** Öffnet eine HTTPS-Verbindung und folgt Weiterleitungen nur zu erlaubten GitHub-Adressen. */
-    private fun open(start: String, accept: String): InputStream {
+    internal fun open(start: String, accept: String): InputStream {
         var url = URL(start)
         repeat(6) {
             if (url.protocol != "https" || url.host.lowercase() !in allowedHosts) {

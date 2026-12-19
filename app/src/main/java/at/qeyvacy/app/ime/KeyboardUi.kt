@@ -8,6 +8,11 @@
  */
 package at.qeyvacy.app.ime
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import android.content.Context
 import android.media.AudioManager
 import android.view.HapticFeedbackConstants
@@ -189,6 +194,7 @@ private object KbIcons {
     val pin = stroke("pin", "M9 4h6l-1 5l3 3v1H7v-1l3 -3z M12 13v7", 1.8f)
     val pinned = filled("pinned", "M9 3.5h6l-1 5.2l3 3V13H7v-1.3l3 -3z M11.2 13h1.6v7.2h-1.6z")
     val trash = stroke("trash", "M5 7h14 M10 7V5h4v2 M7 7l1 12h8l1 -12", 1.8f)
+    val mic = stroke("mic", "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1 -6 0V6a3 3 0 0 1 3 -3z M5.5 11a6.5 6.5 0 0 0 13 0 M12 17.5V21", 1.9f)
     val timer = stroke("timer", "M12 6a7 7 0 1 0 0 14a7 7 0 1 0 0 -14z M12 9v4l2 2 M10 3h4")
 }
 
@@ -281,6 +287,7 @@ private fun TopBar(s: KbState, svc: KbActions) {
     // 0 = Konto gewählt, 1 = Konto-Vorschlag vom Autofill, 2 = Wortvorschläge, 3 = leer
     val barMode = when {
         s.mode == 4 -> 4
+        s.voice != 0 || s.voiceMsg != null -> 6
         s.showCredential && cred != null -> 0
         s.freshClip != null -> 5
         s.inline.isNotEmpty() -> 1
@@ -300,6 +307,7 @@ private fun TopBar(s: KbState, svc: KbActions) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (m) {
                     4 -> ClipTabs(s)
+                    6 -> VoiceBar(s) { svc.mic() }
                     5 -> s.freshClip?.let { c ->
                         // Gerade kopiert → ein Tippen fügt es ein (bleibt trotzdem in der Zwischenablage)
                         val preview = c.text.replace(Regex("\\s+"), " ").trim()
@@ -614,11 +622,77 @@ private fun LetterPad(s: KbState, svc: KbActions) {
                 Icon(KbIcons.emoji, "Emoji", tint = if (s.mode == 3) INK else Color.White, modifier = Modifier.size(22.dp))
             }
         } else extras.forEach { e -> CharKey(e[0], false, Modifier.weight(1f), s, null) { svc.type(it) } }
-        SpaceKey(Modifier.weight(if (extras.isEmpty()) 4.2f else 5.3f - extras.size), s, svc) {
+        // Mikrofon für die Spracheingabe – nie in Passwortfeldern
+        val showMic = s.micKey && s.kind != FieldKind.PASSWORD
+        if (showMic) {
+            PressKey(Modifier.weight(1.1f), kind = if (s.voice == 2) 2 else 1, onTap = { svc.mic() }) {
+                Icon(KbIcons.mic, "Spracheingabe", tint = Color.White, modifier = Modifier.size(21.dp))
+            }
+        }
+        val spaceW = (if (extras.isEmpty()) 4.2f else 5.3f - extras.size) - (if (showMic) 1.1f else 0f)
+        SpaceKey(Modifier.weight(spaceW), s, svc) {
             if (!s.trackpad) Text(languageName(s.lang), style = FN_TEXT.copy(fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.75f)), maxLines = 1)
         }
         PressKey(Modifier.weight(2.2f), kind = if (s.actionBlue) 2 else 1, sound = AudioManager.FX_KEYPRESS_RETURN, onTap = { svc.action() }) {
             Text(s.actionLabel, style = FN_TEXT.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+// ───────────────────────── Spracheingabe ─────────────────────────
+
+/** Mitte der Leiste während der Spracheingabe: Pegel + Hinweis. Antippen beendet das Zuhören. */
+@Composable
+private fun VoiceBar(s: KbState, onTap: () -> Unit) {
+    val msg = s.voiceMsg
+    val label = when {
+        msg != null && s.voice == 0 -> msg
+        s.voice == 1 -> "Wird vorbereitet …"
+        s.voice == 3 -> "Wird erkannt …"
+        else -> "Ich höre zu …"
+    }
+    val level by animateFloatAsState(
+        targetValue = if (s.voice == 2) s.voiceLevel else 0f,
+        animationSpec = tween(90),
+        label = "pegel"
+    )
+    val pulse = rememberInfiniteTransition(label = "puls")
+    val phase by pulse.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900)),
+        label = "phase"
+    )
+    PressArea(Modifier.fillMaxSize(), onTap) {
+        Row(
+            Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (s.voice != 0) {
+                Row(Modifier.height(24.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val shape = listOf(0.45f, 0.8f, 1f, 0.8f, 0.45f)
+                    shape.forEachIndexed { i, f ->
+                        val wave = (kotlin.math.sin((phase + i * 0.18f) * 2f * Math.PI.toFloat()) + 1f) / 2f
+                        val idle = if (s.voice == 2) 0f else 0.25f + 0.25f * wave
+                        val h: Float = 4f + 20f * maxOf(level * f, idle)
+                        Box(
+                            Modifier
+                                .width(4.dp)
+                                .height(h.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(ACCENT, RoundedCornerShape(2.dp))
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                label,
+                style = TextStyle(fontSize = ts(15f), fontWeight = FontWeight.Medium, color = Color.White, fontFamily = GoogleSans),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

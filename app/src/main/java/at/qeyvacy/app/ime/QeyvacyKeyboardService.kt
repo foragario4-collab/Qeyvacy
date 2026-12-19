@@ -33,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -160,6 +161,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         super.onStartInputView(info, restarting)
         updateMetrics()
         state.numberRow = Prefs.kbBool(this, "numrow", false)
+        state.micKey = Prefs.kbBool(this, "mic", true)
         refreshClips()
         configureFor(info)
         state.session++
@@ -174,12 +176,15 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onFinishInput() {
         super.onFinishInput()
+        recorder?.stop()
         resetWord()
         state.inline = emptyList()
         UserWords.save()
     }
 
     override fun onDestroy() {
+        recorder?.stop()
+        at.qeyvacy.app.voice.SpeechEngine.release()
         try {
             getSystemService(android.content.ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
         } catch (_: Exception) {
@@ -756,6 +761,106 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             refreshClips()
             showFreshClip()
         } catch (_: Exception) {
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Spracheingabe (lokal, Parakeet v3)
+
+    private var recorder: at.qeyvacy.app.voice.VoiceRecorder? = null
+    private var voiceJob: Job? = null
+    private var voiceReleaseJob: Job? = null
+    private var voiceMsgJob: Job? = null
+
+    override fun mic() {
+        when (state.voice) {
+            2 -> {
+                recorder?.stop()
+                return
+            }
+            1, 3 -> return
+        }
+        if (state.kind == FieldKind.PASSWORD) return
+        val ready = at.qeyvacy.app.voice.VoiceModel.isInstalled(this) &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!ready) {
+            try {
+                startActivity(
+                    android.content.Intent(this, at.qeyvacy.app.voice.VoiceSetupActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {
+            }
+            return
+        }
+        commitComposing(autocorrect = false, trailing = "")
+        hideFreshClip()
+        voiceReleaseJob?.cancel()
+        voiceMsgJob?.cancel()
+        state.voiceMsg = null
+        val rec = at.qeyvacy.app.voice.VoiceRecorder { lvl -> mainExecutor.execute { state.voiceLevel = lvl } }
+        recorder = rec
+        state.voice = 2
+        voiceJob = scope.launch {
+            // Modell lädt parallel zur Aufnahme – man kann sofort sprechen
+            val loading = async(Dispatchers.Default) { at.qeyvacy.app.voice.SpeechEngine.load(this@QeyvacyKeyboardService) }
+            val samples = withContext(Dispatchers.IO) { rec.record() }
+            recorder = null
+            state.voiceLevel = 0f
+            if (samples == null) {
+                state.voice = 0
+                loading.await()
+                scheduleVoiceRelease()
+                return@launch
+            }
+            state.voice = 3
+            val text = try {
+                if (loading.await()) withContext(Dispatchers.Default) { at.qeyvacy.app.voice.SpeechEngine.transcribe(samples) }
+                else null
+            } catch (_: Throwable) {
+                null
+            } finally {
+                samples.fill(0f)
+            }
+            state.voice = 0
+            when {
+                text == null -> voiceMessage("Sprachmodell konnte nicht geladen werden")
+                text.isBlank() -> voiceMessage("Nichts verstanden – nochmal versuchen")
+                else -> insertSpoken(text)
+            }
+            scheduleVoiceRelease()
+        }
+    }
+
+    private fun insertSpoken(text: String) {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+        val sb = StringBuilder()
+        if (before.isNotEmpty() && !before[0].isWhitespace()) sb.append(' ')
+        sb.append(text)
+        if (after.isEmpty() || !after[0].isWhitespace()) sb.append(' ')
+        ic.commitText(sb.toString(), 1)
+        prevWord = null
+        updateShift()
+        refreshSuggestions()
+    }
+
+    private fun voiceMessage(msg: String) {
+        voiceMsgJob?.cancel()
+        state.voiceMsg = msg
+        voiceMsgJob = scope.launch {
+            delay(2500)
+            state.voiceMsg = null
+        }
+    }
+
+    /** Das Modell braucht viel Arbeitsspeicher: nach 3 Min. ohne Sprechen wieder freigeben. */
+    private fun scheduleVoiceRelease() {
+        voiceReleaseJob?.cancel()
+        voiceReleaseJob = scope.launch {
+            delay(180_000)
+            if (state.voice == 0) withContext(Dispatchers.Default) { at.qeyvacy.app.voice.SpeechEngine.release() }
         }
     }
 
