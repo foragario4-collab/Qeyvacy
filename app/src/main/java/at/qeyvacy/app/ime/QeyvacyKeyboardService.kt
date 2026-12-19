@@ -331,6 +331,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     /** Ein Zeichen (oder Emoji) von der Tastatur. */
     override fun type(s: String) {
         val ic = currentInputConnection ?: return
+        hideFreshClip()
         lastCorrection = null
         if (composingSwipe) {
             // Nach einem gewischten Wort: Buchstabe startet ein neues Wort mit Leerzeichen
@@ -366,6 +367,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun space() {
         val ic = currentInputConnection ?: return
+        hideFreshClip()
         if (composing.isNotEmpty()) {
             commitComposing(autocorrect = !composingSwipe, trailing = " ")
         } else {
@@ -511,6 +513,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     /** Gewischtes Wort einsetzen. */
     override fun swiped(candidates: List<String>) {
         val ic = currentInputConnection ?: return
+        hideFreshClip()
         if (candidates.isEmpty()) return
         lastCorrection = null
         if (composing.isNotEmpty()) {
@@ -751,8 +754,28 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             val text = clip.getItemAt(0).coerceToText(this)?.toString() ?: return@OnPrimaryClipChangedListener
             ClipStore.add(text)
             refreshClips()
+            showFreshClip()
         } catch (_: Exception) {
         }
+    }
+
+    private var freshClipJob: kotlinx.coroutines.Job? = null
+
+    /** Gerade Kopiertes 60 Sek. lang in der Mitte der Leiste anbieten (wie am iPhone). */
+    private fun showFreshClip() {
+        val c = ClipStore.recent().firstOrNull() ?: return
+        state.freshClip = c
+        freshClipJob?.cancel()
+        freshClipJob = scope.launch {
+            delay(FRESH_CLIP_MS)
+            state.freshClip = null
+        }
+    }
+
+    private fun hideFreshClip() {
+        if (state.freshClip == null) return
+        freshClipJob?.cancel()
+        state.freshClip = null
     }
 
     override fun refreshClips() {
@@ -761,6 +784,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun pasteClip(c: Clip) {
+        hideFreshClip()
         commitComposing(autocorrect = false, trailing = "")
         lastCorrection = null
         currentInputConnection?.commitText(c.text, 1)
@@ -968,6 +992,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         const val CORNER_DP = 22
         private val PASSWORD_HINT = Regex("\\b(passwort|password|kennwort|pin|passcode|geheimzahl)\\b")
         private const val CREDENTIAL_TTL_MS = 120_000L
+        private const val FRESH_CLIP_MS = 60_000L
     }
 }
 

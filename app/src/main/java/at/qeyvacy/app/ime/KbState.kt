@@ -50,6 +50,8 @@ class KbState {
     var numberRow by mutableStateOf(false)
     var clipsRecent by mutableStateOf<List<Clip>>(emptyList())
     var clipsPinned by mutableStateOf<List<Clip>>(emptyList())
+    /** Gerade kopiert: steht kurz in der Mitte der Leiste zum direkten Einfügen */
+    var freshClip by mutableStateOf<Clip?>(null)
     /** 0 = Zuletzt kopiert, 1 = Angeheftet */
     var clipTab by mutableIntStateOf(0)
     /** Lang gedrückter Eintrag (zeigt Aktionen) */

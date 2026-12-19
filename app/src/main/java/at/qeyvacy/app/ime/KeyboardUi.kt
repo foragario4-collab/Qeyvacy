@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -281,6 +282,7 @@ private fun TopBar(s: KbState, svc: KbActions) {
     val barMode = when {
         s.mode == 4 -> 4
         s.showCredential && cred != null -> 0
+        s.freshClip != null -> 5
         s.inline.isNotEmpty() -> 1
         s.loginField && s.words.isEmpty() -> 3
         s.words.isNotEmpty() -> 2
@@ -298,6 +300,13 @@ private fun TopBar(s: KbState, svc: KbActions) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (m) {
                     4 -> ClipTabs(s)
+                    5 -> s.freshClip?.let { c ->
+                        // Gerade kopiert → ein Tippen fügt es ein (bleibt trotzdem in der Zwischenablage)
+                        val preview = c.text.replace(Regex("\\s+"), " ").trim()
+                        Box(Modifier.widthIn(max = 260.dp)) {
+                            BarChip(KbIcons.clipboard, preview) { svc.pasteClip(c) }
+                        }
+                    }
                     0 -> {
                         val c = s.credential
                         if (c != null) Row(
