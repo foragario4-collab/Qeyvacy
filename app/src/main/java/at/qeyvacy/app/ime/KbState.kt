@@ -44,6 +44,8 @@ class KbState {
     var showCredential by mutableStateOf(false)
     /** Beschriftung des Konto-Knopfs in Anmeldefeldern, z. B. „N26 – Passwort“ */
     var accountLabel by mutableStateOf("Konto wählen")
+    /** Qeyvacys eigenes Autofill hat dieses Feld als Anmeldefeld erkannt → Konto-Knopf zeigen */
+    var loginField by mutableStateOf(false)
     var swipeEnabled by mutableStateOf(true)
     var numberRow by mutableStateOf(false)
     var clipsRecent by mutableStateOf<List<Clip>>(emptyList())

@@ -282,6 +282,7 @@ private fun TopBar(s: KbState, svc: KbActions) {
         s.mode == 4 -> 4
         s.showCredential && cred != null -> 0
         s.inline.isNotEmpty() -> 1
+        s.loginField && s.words.isEmpty() -> 3
         s.words.isNotEmpty() -> 2
         else -> 3
     }
@@ -332,7 +333,7 @@ private fun TopBar(s: KbState, svc: KbActions) {
                             WordCell(w, Modifier.weight(1f)) { if (w != null) svc.pick(w) }
                         }
                     }
-                    else -> if (s.kind == FieldKind.PASSWORD || s.kind == FieldKind.EMAIL) {
+                    else -> if (s.kind == FieldKind.PASSWORD || s.kind == FieldKind.EMAIL || s.loginField) {
                         BarChip(KbIcons.key, s.accountLabel) { svc.openAccountPicker() }
                     }
                 }

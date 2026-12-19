@@ -152,6 +152,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         resetWord()
         prevWord = null
         state.inline = emptyList()
+        state.loginField = false
         configureFor(attribute)
     }
 
@@ -928,6 +929,15 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             state.inline = emptyList()
             return true
         }
+        // Vorschläge von Qeyvacys eigenem Autofill nicht als Systemchip zeigen: dessen Bestätigungsfenster
+        // liegt in der Aufgabe der fremden App, und Banking-Apps wie N26 beenden sich dann bei gesperrtem
+        // Tresor. Stattdessen der eigene Konto-Knopf („N26 – Passwort“), der ein eigenes Fenster öffnet.
+        if (ownAutofillActive()) {
+            state.inline = emptyList()
+            state.loginField = true
+            currentInputEditorInfo?.let { updateAccountLabel(it) }
+            return true
+        }
         val chip = inlineChipSize()
         val views = arrayOfNulls<View>(suggestions.size)
         var pending = suggestions.size
@@ -944,6 +954,13 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             }
         }
         return true
+    }
+
+    private fun ownAutofillActive(): Boolean = try {
+        // true, wenn Qeyvacy selbst der aktive Autofill-Dienst ist
+        getSystemService(android.view.autofill.AutofillManager::class.java)?.hasEnabledAutofillServices() == true
+    } catch (_: Exception) {
+        false
     }
 
     companion object {
