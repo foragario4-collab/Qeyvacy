@@ -29,7 +29,8 @@ object ClipStore {
     const val RECENT_TTL_MS = 60 * 60 * 1000L
     private const val MAX_RECENT = 20
     private const val MAX_PINNED = 100
-    private const val MAX_LEN = 5_000
+    // Große Texte (z. B. ganze Artikel) erlauben; zur Anzeige wird nur der Anfang verwendet
+    private const val MAX_LEN = 50_000
     private const val KEY_ALIAS = "qeyvacy_keyboard_clips"
 
     private val recent = ArrayList<Clip>()

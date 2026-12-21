@@ -310,7 +310,7 @@ private fun TopBar(s: KbState, svc: KbActions) {
                     6 -> VoiceBar(s) { svc.mic() }
                     5 -> s.freshClip?.let { c ->
                         // Gerade kopiert → ein Tippen fügt es ein (bleibt trotzdem in der Zwischenablage)
-                        val preview = c.text.replace(Regex("\\s+"), " ").trim()
+                        val preview = c.text.take(300).replace(Regex("\\s+"), " ").trim()
                         Box(Modifier.widthIn(max = 260.dp)) {
                             BarChip(KbIcons.clipboard, preview) { svc.pasteClip(c) }
                         }
@@ -824,7 +824,7 @@ private fun ClipRow(c: Clip, selected: Boolean, svc: KbActions, onLong: () -> Un
         contentAlignment = Alignment.CenterStart
     ) {
         Text(
-            c.text.replace('\n', ' '),
+            c.text.take(300).replace('\n', ' '),
             style = TextStyle(fontSize = ts(15f), fontFamily = GoogleSans, color = Color.White),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
