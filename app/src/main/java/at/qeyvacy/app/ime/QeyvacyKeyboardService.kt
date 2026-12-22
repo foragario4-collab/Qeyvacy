@@ -748,21 +748,48 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     // ------------------------------------------------------------------
 
     private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener {
-        try {
-            val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return@OnPrimaryClipChangedListener
-            val clip = cm.primaryClip ?: return@OnPrimaryClipChangedListener
-            val desc = clip.description
-            // Vertrauliches (z. B. kopierte Passwörter) nie übernehmen
-            if (desc?.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true) return@OnPrimaryClipChangedListener
-            if (desc?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return@OnPrimaryClipChangedListener
-            if (clip.itemCount == 0) return@OnPrimaryClipChangedListener
-            val text = clip.getItemAt(0).coerceToText(this)?.toString() ?: return@OnPrimaryClipChangedListener
-            ClipStore.add(text)
-            refreshClips()
+        if (syncSystemClip(fromListener = true)) {
+            state.clipsRecent = ClipStore.recent()
             showFreshClip()
-        } catch (_: Exception) {
         }
     }
+
+    /**
+     * Übernimmt den aktuellen Inhalt der System-Zwischenablage in die Qeyvacy-Zwischenablage.
+     * Wird auch beim Öffnen der Tastatur aufgerufen: so kommt auch an, was in einem anderen Profil
+     * (Arbeitsprofil, privater Bereich) kopiert wurde – dort sieht der Listener die Änderung nicht.
+     * Gibt true zurück, wenn etwas Neues dazugekommen ist.
+     */
+    private fun syncSystemClip(fromListener: Boolean = false): Boolean {
+        try {
+            val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return false
+            if (!fromListener && !cm.hasPrimaryClip()) return false
+            val clip = cm.primaryClip ?: return false
+            val desc = clip.description
+            // Vertrauliches (z. B. kopierte Passwörter) nie übernehmen
+            if (desc?.extras?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE) == true) return false
+            if (desc?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return false
+            if (clip.itemCount == 0) return false
+            val text = clip.getItemAt(0).coerceToText(this)?.toString()?.trim() ?: return false
+            if (text.isEmpty() || text == lastSystemClip) return false
+            lastSystemClip = text
+            if (ClipStore.recent().firstOrNull()?.text == text) return false
+            ClipStore.add(text)
+            // Beim Öffnen nur dann mittig anbieten, wenn es gerade erst kopiert wurde
+            if (!fromListener) {
+                val age = System.currentTimeMillis() - (desc?.timestamp ?: 0L)
+                if (age in 0 until FRESH_CLIP_MS) {
+                    state.clipsRecent = ClipStore.recent()
+                    showFreshClip()
+                }
+            }
+            return true
+        } catch (_: Exception) {
+            return false
+        }
+    }
+
+    private var lastSystemClip: String? = null
 
     // ------------------------------------------------------------------
     // Spracheingabe (lokal, Parakeet v3)
@@ -886,6 +913,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun refreshClips() {
+        syncSystemClip()
         state.clipsRecent = ClipStore.recent()
         state.clipsPinned = ClipStore.pinned()
     }
