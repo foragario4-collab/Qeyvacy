@@ -260,32 +260,71 @@ object Vault {
         }
     }
 
+    /** Die Datei hat ein anderes Master-Passwort als der Tresor – [mergeAndLink] damit nochmal aufrufen. */
+    class OtherPasswordException : Exception()
+
     /**
-     * Führt ab jetzt die gewählte Datei mit und schreibt den aktuellen Stand gleich hinein.
-     * Vorhandener Inhalt wird überschrieben – vorher nachfragen!
+     * Führt die gewählte Datei mit dem Tresor zusammen und hält sie ab dann aktuell:
+     * Einträge aus der Datei kommen in die App, danach wird der gemeinsame Stand in die Datei geschrieben.
+     * [uri] null = die schon verknüpfte Datei (wurde woanders geändert). Gibt die Anzahl neuer Einträge zurück.
      */
-    suspend fun linkFile(uri: Uri): VaultMirror.State = withContext(Dispatchers.IO) {
-        if (!isInternal()) throw VaultException("Bitte den Tresor zuerst in die App übernehmen.")
-        val head = ByteArray(4)
-        val n = try {
-            appContext.contentResolver.openInputStream(uri)?.use { it.read(head) } ?: -1
-        } catch (_: Exception) {
-            -1
+    suspend fun mergeAndLink(uri: Uri?, password: CharArray? = null): Int = withContext(Dispatchers.IO) {
+        var added = 0
+        mutex.withLock {
+            val db = database ?: throw VaultException("Der Tresor ist gesperrt.")
+            if (!isInternal() || target != INTERNAL) throw VaultException("Bitte den Tresor zuerst in die App übernehmen.")
+            val file = uri ?: Prefs.mirrorUri(appContext)?.let { Uri.parse(it) } ?: throw VaultException("Keine Datei gewählt.")
+            val tmp = File(vaultDir(), "merge.tmp")
+            val credential = password?.let { MasterCredential(it) }
+            try {
+                copyLimited(
+                    appContext.contentResolver.openInputStream(file) ?: throw VaultException("Die Datei kann nicht gelesen werden."),
+                    tmp
+                )
+                val hash = VaultMirror.hash(FileInputStream(tmp))
+                // Leere Datei = gerade neu angelegt, dann gibt es nichts zusammenzuführen
+                if (tmp.length() > 0L) {
+                    if (!looksLikeKeePass(tmp)) throw VaultException("Das ist keine KeePass-Datei (.kdbx).")
+                    val before = _entries.value.map { it.id }.toSet()
+                    try {
+                        FileInputStream(tmp).use { stream ->
+                            db.mergeData(stream, credential, noHardwareKey, limits(), null)
+                        }
+                        saveTo(db, INTERNAL, null)
+                    } catch (e: Exception) {
+                        val wrong = e is InvalidCredentialsDatabaseException || e is HeaderHmacMismatchException
+                        // Beim falschen Passwort wurde noch nichts verändert; sonst halben Stand verwerfen
+                        if (wrong) throw if (password == null) OtherPasswordException() else VaultException("Falsches Master-Passwort.")
+                        lock()
+                        throw VaultException("Zusammenführen fehlgeschlagen. Es wurde nichts geändert, bitte neu entsperren.", e)
+                    }
+                    refreshInternal()
+                    touch()
+                    added = _entries.value.count { it.id !in before }
+                }
+                if (uri != null && Prefs.mirrorUri(appContext) != uri.toString()) VaultMirror.unlink(appContext)
+                if (!VaultMirror.link(appContext, file, displayName(file), hash)) {
+                    throw VaultException("Android erlaubt hier kein dauerhaftes Speichern. Bitte einen anderen Ort wählen.")
+                }
+            } catch (e: OtherPasswordException) {
+                throw e
+            } catch (e: Exception) {
+                throw mapError(e)
+            } finally {
+                credential?.clear()
+                tmp.delete()
+            }
         }
-        val sig = (head[0].toInt() and 0xFF) or ((head[1].toInt() and 0xFF) shl 8) or
-                ((head[2].toInt() and 0xFF) shl 16) or ((head[3].toInt() and 0xFF) shl 24)
-        // Nur eine leere (neue) oder eine KeePass-Datei überschreiben, nie etwas anderes
-        if (n > 0 && sig != 0x9AA2D903.toInt()) throw VaultException("Das ist keine KeePass-Datei (.kdbx).")
-        if (!VaultMirror.link(appContext, uri, displayName(uri), null)) {
-            throw VaultException("Android erlaubt hier kein dauerhaftes Speichern. Bitte einen anderen Ort wählen.")
+        if (VaultMirror.sync(appContext, internalFile(), force = false) != VaultMirror.State.OK) {
+            throw VaultException("In diese Datei kann nicht geschrieben werden. In der App ist alles gespeichert.")
         }
-        VaultMirror.sync(appContext, internalFile(), force = true)
+        added
     }
 
     fun unlinkFile() = VaultMirror.unlink(appContext)
 
-    /** Nach Rückfrage: Stand aus der App in die Datei schreiben, auch wenn sie woanders geändert wurde. */
-    suspend fun forceSyncFile(): VaultMirror.State = VaultMirror.sync(appContext, internalFile(), force = true)
+    /** Nach einem Fehler nochmal versuchen. Fremde Änderungen werden nicht überschrieben. */
+    suspend fun syncFile(): VaultMirror.State = VaultMirror.sync(appContext, internalFile(), force = false)
 
     /** Speichert eine Sicherungskopie (verschlüsselte .kdbx-Datei) an einem frei gewählten Ort. */
     suspend fun exportTo(uri: Uri) = withContext(Dispatchers.IO) {

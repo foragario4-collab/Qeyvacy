@@ -222,8 +222,7 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
             database.compressionAlgorithm = databaseToMerge.compressionAlgorithm
             database.historyMaxItems = databaseToMerge.historyMaxItems
             database.historyMaxSize = databaseToMerge.historyMaxSize
-            database.encryptionAlgorithm = databaseToMerge.encryptionAlgorithm
-            database.kdfEngine = databaseToMerge.kdfEngine
+            // Qeyvacy: Verschlüsselung und Argon2-Werte nie aus der anderen Datei übernehmen (könnten schwächer sein)
             database.settingsChanged = databaseToMerge.settingsChanged
         }
 
@@ -345,7 +344,8 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
     ): GroupKDBX? {
         var parent = node.parent
         while (parent != null && deletedObjects.containsNode(parent)) {
-            parent = node.parent
+            // Qeyvacy: vorher node.parent → Endlosschleife bei gelöschter Obergruppe
+            parent = parent.parent
         }
         return parent
     }
@@ -519,8 +519,11 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
                 } else if (entry.lastModificationTime.isEquals(entryToMerge.lastModificationTime)) {
                     // If it's the same modification time, simply move entry to the right location,
                     // Current entry and entry to merge are normally the same
-                    database.removeEntryFrom(entry, entry.parent)
-                    database.addEntryTo(entry, parentEntryToMerge)
+                    // Qeyvacy: nur wenn die andere Datei ihn später verschoben hat – sonst kommt Gelöschtes aus dem Papierkorb zurück
+                    if (entry.locationChanged.isBefore(entryToMerge.locationChanged)) {
+                        database.removeEntryFrom(entry, entry.parent)
+                        database.addEntryTo(entry, parentEntryToMerge)
+                    }
                 }
             }
         }
@@ -585,8 +588,10 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
                     // Don't touch the location
                 } else if (group.lastModificationTime.isEquals(groupToMerge.lastModificationTime)) {
                     // If it's the same modification time, simply move group to the right location
-                    database.removeGroupFrom(group, group.parent)
-                    database.addGroupTo(group, parentGroupToMerge)
+                    if (group.locationChanged.isBefore(groupToMerge.locationChanged)) {
+                        database.removeGroupFrom(group, group.parent)
+                        database.addGroupTo(group, parentGroupToMerge)
+                    }
                 }
             }
         }

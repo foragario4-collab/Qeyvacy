@@ -157,17 +157,39 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     val mirrorState by at.qeyvacy.app.core.VaultMirror.state.collectAsState()
     var mirrorDialog by remember { mutableStateOf(false) }
     var mirrorChoose by remember { mutableStateOf(false) }
-    fun linkMirror(uri: Uri?) {
-        if (uri != null) scope.launch {
+    /** Datei mit anderem Master-Passwort: danach fragen. Leere Adresse = schon verknüpfte Datei. */
+    var mergeAsk by remember { mutableStateOf<Uri?>(null) }
+    var mergeWrong by remember { mutableStateOf(false) }
+    var mergeBusy by remember { mutableStateOf(false) }
+    fun mergeMirror(uri: Uri?, password: CharArray? = null) {
+        if (mergeBusy) return
+        mergeBusy = true
+        scope.launch {
             try {
-                when (Vault.linkFile(uri)) {
-                    at.qeyvacy.app.core.VaultMirror.State.OK -> toast("Gespeichert – die Datei bleibt ab jetzt aktuell")
-                    else -> toast("In diese Datei kann nicht geschrieben werden.")
-                }
+                val added = Vault.mergeAndLink(uri, password)
+                toast(
+                    when (added) {
+                        0 -> "Fertig – App und Datei sind gleich"
+                        1 -> "Fertig – 1 Eintrag aus der Datei dazugekommen"
+                        else -> "Fertig – $added Einträge aus der Datei dazugekommen"
+                    }
+                )
+            } catch (_: Vault.OtherPasswordException) {
+                mergeWrong = false
+                mergeAsk = uri ?: Uri.EMPTY
             } catch (e: Exception) {
-                toast(e.message ?: "Datei konnte nicht verknüpft werden.")
+                if (password != null && e.message == "Falsches Master-Passwort.") {
+                    mergeWrong = true
+                    mergeAsk = uri ?: Uri.EMPTY
+                } else toast(e.message ?: "Zusammenführen fehlgeschlagen.")
+            } finally {
+                password?.fill('\u0000')
+                mergeBusy = false
             }
         }
+    }
+    fun linkMirror(uri: Uri?) {
+        if (uri != null) mergeMirror(uri)
     }
     val mirrorExisting = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> linkMirror(uri) }
     val mirrorNew = rememberLauncherForActivityResult(
@@ -279,7 +301,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                     RowDivider()
                     ValueRow(
                         "Auch in Datei speichern", "K", Glass.Teal,
-                        when (mirrorState) {
+                        if (mergeBusy) "Moment …" else when (mirrorState) {
                             at.qeyvacy.app.core.VaultMirror.State.OFF -> "Aus"
                             at.qeyvacy.app.core.VaultMirror.State.OK -> "Aktuell"
                             at.qeyvacy.app.core.VaultMirror.State.CHANGED -> "Prüfen"
@@ -626,7 +648,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     if (mirrorChoose) {
         GlassDialog(
             title = "Auch in Datei speichern",
-            text = "Bei einer vorhandenen Datei wird der Inhalt durch den Tresor aus der App ersetzt. Einträge, die nur in der Datei stehen, gehen verloren.",
+            text = "Eine vorhandene Datei wird mit der App zusammengeführt: Es geht nichts verloren, danach haben beide alle Einträge. Bei gleichen Einträgen gilt die neuere Version.",
             confirm = "Neue Datei",
             dismiss = "Vorhandene",
             onConfirm = {
@@ -641,6 +663,19 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
         )
     }
 
+    mergeAsk?.let { ask ->
+        PasswordPromptDialog(
+            title = if (mergeWrong) "Falsches Passwort" else "Passwort der Datei",
+            text = "Diese Datei hat ein anderes Master-Passwort als die App. Danach gilt für beide das Passwort aus der App.",
+            onConfirm = { pw ->
+                mergeAsk = null
+                mergeMirror(ask.takeIf { it != Uri.EMPTY }, pw)
+                true
+            },
+            onDismiss = { mergeAsk = null }
+        )
+    }
+
     if (mirrorDialog) {
         val name = Prefs.mirrorName(context) ?: "Tresor.kdbx"
         val ok = mirrorState == at.qeyvacy.app.core.VaultMirror.State.OK
@@ -648,18 +683,19 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
             title = name,
             text = when (mirrorState) {
                 at.qeyvacy.app.core.VaultMirror.State.CHANGED ->
-                    "Die Datei wurde außerhalb von Qeyvacy geändert und darum nicht überschrieben. Willst du sie durch den Stand aus der App ersetzen?"
+                    "Die Datei wurde außerhalb von Qeyvacy geändert. Beim Zusammenführen bleibt beides erhalten, bei gleichen Einträgen gilt die neuere Version."
                 at.qeyvacy.app.core.VaultMirror.State.ERROR ->
                     "Die Datei konnte nicht gespeichert werden. Vielleicht wurde sie verschoben oder gelöscht. In der App ist alles sicher gespeichert."
                 else -> "Die Datei ist auf dem gleichen Stand wie die App."
             },
-            confirm = if (ok) "Fertig" else if (mirrorState == at.qeyvacy.app.core.VaultMirror.State.CHANGED) "Ersetzen" else "Nochmal",
+            confirm = if (ok) "Fertig" else if (mirrorState == at.qeyvacy.app.core.VaultMirror.State.CHANGED) "Zusammenführen" else "Nochmal",
             dismiss = "Ausschalten",
             onConfirm = {
                 mirrorDialog = false
-                if (!ok) scope.launch {
+                if (mirrorState == at.qeyvacy.app.core.VaultMirror.State.CHANGED) mergeMirror(null)
+                else if (!ok) scope.launch {
                     toast(
-                        if (Vault.forceSyncFile() == at.qeyvacy.app.core.VaultMirror.State.OK) "Datei ist aktuell"
+                        if (Vault.syncFile() == at.qeyvacy.app.core.VaultMirror.State.OK) "Datei ist aktuell"
                         else "Die Datei konnte nicht gespeichert werden."
                     )
                 }
