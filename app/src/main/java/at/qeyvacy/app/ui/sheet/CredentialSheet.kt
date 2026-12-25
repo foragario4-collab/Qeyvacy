@@ -103,6 +103,9 @@ fun CredentialSheet(
     onClose: () -> Unit,
     title: String = "Bei $targetName anmelden?",
     untrustedHint: String? = null,
+    /** Knopf unter dem Hinweis, z. B. „In Vanadium einschalten“ */
+    hintAction: String? = null,
+    onHintAction: () -> Unit = {},
     allowOtherAccounts: Boolean = true,
     otherFilter: (EntryItem) -> Boolean = { it.hasPassword },
     /** Schnell wie am iPhone: nur der Fingerabdruck-Dialog des Systems, Blatt nur wenn gewählt werden muss. */
@@ -382,6 +385,8 @@ fun CredentialSheet(
                         onQuery = { query = it },
                         subtitleFor = subtitleFor,
                         hint = untrustedHint,
+                        hintAction = hintAction,
+                        onHintAction = onHintAction,
                         nameHint = targetName,
                         site = site,
                         onNew = if (onCreate != null) ({ openNew() }) else null
@@ -551,6 +556,8 @@ private fun PickList(
     onQuery: (String) -> Unit,
     subtitleFor: (EntryItem) -> String,
     hint: String?,
+    hintAction: String?,
+    onHintAction: () -> Unit,
     nameHint: String = "",
     site: String? = null,
     onNew: (() -> Unit)? = null,
@@ -578,6 +585,7 @@ private fun PickList(
     GText("Konto wählen", size = 20.sp, weight = FontWeight.Bold)
     site?.let { GText(it, size = 13.sp, color = Glass.Tertiary, textAlign = TextAlign.Center, maxLines = 1) }
     hint?.let { GText(it, size = 13.sp, color = Glass.Orange, textAlign = TextAlign.Center) }
+    hintAction?.let { PrimaryButton(it, onClick = onHintAction) }
     if (allowOther) {
         val shape = RoundedCornerShape(14.dp)
         Row(

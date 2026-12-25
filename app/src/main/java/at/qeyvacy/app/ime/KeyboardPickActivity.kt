@@ -14,6 +14,7 @@ import androidx.fragment.app.FragmentActivity
 import at.qeyvacy.app.QeyvacyApp
 import at.qeyvacy.app.core.EntryItem
 import at.qeyvacy.app.autofill.PageMemory
+import at.qeyvacy.app.core.BrowserAutofill
 import at.qeyvacy.app.core.Matching
 import at.qeyvacy.app.core.Origins
 import at.qeyvacy.app.core.Prefs
@@ -49,7 +50,9 @@ class KeyboardPickActivity : FragmentActivity() {
         val page = if (browser) PageMemory.pageFor(pkg) else null
         requester = Requester.build(this, pkg, page?.domain, page?.scheme)
         val site = requester.webDomain
-        val name = site ?: appLabel(pkg)
+        val label = appLabel(pkg)
+        val name = site ?: label
+        val autofillOff = browser && site == null && BrowserAutofill.isOn(this, pkg) == false
 
         setContent {
             CredentialSheet(
@@ -58,7 +61,16 @@ class KeyboardPickActivity : FragmentActivity() {
                 requester = requester,
                 subtitleFor = { item -> item.username.ifBlank { "Passwort" } },
                 // Im Browser kennt die Tastatur die Website nicht → bewusst selbst wählen
-                untrustedHint = if (browser && site == null) "Die Tastatur sieht die Website nicht – bitte das richtige Konto bewusst wählen." else null,
+                untrustedHint = when {
+                    !browser || site != null -> null
+                    autofillOff -> "$label gibt die Website noch nicht an Qeyvacy weiter. Wähle dort „Autofill mit einem anderen Dienst“."
+                    else -> "Die Tastatur sieht die Website nicht – bitte das richtige Konto bewusst wählen."
+                },
+                hintAction = if (autofillOff) "In $label einschalten" else null,
+                onHintAction = {
+                    BrowserAutofill.openSettings(this, pkg)
+                    finish()
+                },
                 candidates = { if (browser && site == null) emptyList() else Matching.candidates(requester) },
                 onChosen = { item, linked -> chosen(item, linked) },
                 onClose = { finish() },

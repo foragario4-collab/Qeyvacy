@@ -36,6 +36,10 @@ object PageMemory {
         RegexOption.IGNORE_CASE
     )
 
+    /** Die Tastatur aktualisiert damit ihren Konto-Knopf, sobald der Browser die Website meldet. */
+    @Volatile
+    var onChanged: (() -> Unit)? = null
+
     private var page: Page? = null
     private var typedPackage: String? = null
     private val typed = ArrayList<Typed>()
@@ -53,6 +57,7 @@ object PageMemory {
         // Andere Seite oder App: bisher Getipptes gehört nicht dazu
         if (old != null && (old.packageName != packageName || old.domain != domain)) typed.clear()
         page = Page(packageName, domain, scan.focusedScheme ?: scan.firstScheme, scan.hasUsername, SystemClock.elapsedRealtime())
+        onChanged?.invoke()
     }
 
     @Synchronized

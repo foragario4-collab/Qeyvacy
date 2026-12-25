@@ -12,6 +12,8 @@
 
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Nur nötig, um beim Browser abzufragen, ob er Autofill an Qeyvacy weitergibt -->
+    <uses-permission android:name="android.permission.READ_USER_DICTIONARY" />
     <!-- Spracheingabe der Tastatur: Audio bleibt im Arbeitsspeicher und wird lokal erkannt -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 

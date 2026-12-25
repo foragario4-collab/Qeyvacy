@@ -80,7 +80,7 @@ jobs:
           APK="$(ls out/*.apk | head -1)"
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$APK" | tee perms.txt
           # Nur diese Berechtigungen sind erlaubt – alles andere bricht den Build ab
-          ALLOWED="INTERNET|REQUEST_INSTALL_PACKAGES|USE_BIOMETRIC|USE_FINGERPRINT|CAMERA|RECORD_AUDIO|at.qeyvacy.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+          ALLOWED="INTERNET|REQUEST_INSTALL_PACKAGES|USE_BIOMETRIC|USE_FINGERPRINT|CAMERA|RECORD_AUDIO|READ_USER_DICTIONARY|at.qeyvacy.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
           EXTRA="$(grep -oE "name='[^']+'" perms.txt | sed -E "s/name='(android.permission.)?//; s/'$//" | grep -vE "^($ALLOWED)$" | grep -v "^at.qeyvacy.app$" || true)"
           if [ -n "$EXTRA" ]; then
             echo "::error::Unerwartete Berechtigung(en): $EXTRA"

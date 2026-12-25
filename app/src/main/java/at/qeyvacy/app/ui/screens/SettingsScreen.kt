@@ -111,6 +111,9 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     var kbGap by remember { mutableStateOf(Prefs.kbGap(context)) }
     var minutes by remember { mutableIntStateOf(Prefs.autoLockMinutes(context)) }
     var autofillActive by remember { mutableStateOf(false) }
+    val vanadium = at.qeyvacy.app.core.BrowserAutofill.VANADIUM
+    val hasVanadium = remember { at.qeyvacy.app.core.BrowserAutofill.isInstalled(context, vanadium) }
+    var vanadiumOn by remember { mutableStateOf<Boolean?>(null) }
     var minutesMenu by remember { mutableStateOf(false) }
     var askPassword by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
@@ -125,6 +128,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 false
             }
             bio = Prefs.bioEnabled(context)
+            if (hasVanadium) vanadiumOn = at.qeyvacy.app.core.BrowserAutofill.isOn(context, vanadium)
         }
     }
 
@@ -215,6 +219,14 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                     } catch (_: Exception) {
                         context.startActivity(Intent(Settings.ACTION_SETTINGS))
                     }
+                }
+                if (hasVanadium) {
+                    RowDivider()
+                    ValueRow("Autofill in Vanadium", "V", Glass.Blue, when (vanadiumOn) {
+                        true -> "Aktiv"
+                        false -> "Aus"
+                        null -> "Öffnen"
+                    }) { at.qeyvacy.app.core.BrowserAutofill.openSettings(context, vanadium) }
                 }
                 RowDivider()
                 SwitchRow("Passkeys", "P", Glass.Indigo, passkeys) {

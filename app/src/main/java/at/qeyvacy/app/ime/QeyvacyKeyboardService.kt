@@ -84,6 +84,10 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         savedState.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         UserWords.load(this)
+        // Browser meldet die Website oft erst, wenn die Tastatur schon offen ist
+        at.qeyvacy.app.autofill.PageMemory.onChanged = {
+            mainExecutor.execute { currentInputEditorInfo?.let { updateAccountLabel(it) } }
+        }
         ClipStore.load(this)
         try {
             getSystemService(android.content.ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
@@ -185,6 +189,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onDestroy() {
+        at.qeyvacy.app.autofill.PageMemory.onChanged = null
         recorder?.stop()
         at.qeyvacy.app.voice.SpeechEngine.release()
         try {
