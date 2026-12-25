@@ -45,6 +45,8 @@ class QeyvacyAutofillService : AutofillService() {
                 callback.onSuccess(null)
                 return
             }
+            // Website für „Neues Konto“ in der Tastatur merken (auch wenn kein Anmeldefeld erkannt wird)
+            PageMemory.onPage(callerPackage, structure)
             val parsed = StructureParser(structure).parseOrNull()
             val usernameId = parsed?.usernameId
             val passwordId = parsed?.passwordId

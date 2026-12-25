@@ -61,6 +61,7 @@ import at.qeyvacy.app.ui.GlassField
 import at.qeyvacy.app.ui.PrimaryButton
 import at.qeyvacy.app.core.PasswordTools
 import at.qeyvacy.app.core.Matching
+import at.qeyvacy.app.autofill.PageMemory
 import at.qeyvacy.app.ui.GlassIcons
 import at.qeyvacy.app.ui.LetterTile
 import at.qeyvacy.app.ui.RowDivider
@@ -107,11 +108,19 @@ fun CredentialSheet(
     /** Schnell wie am iPhone: nur der Fingerabdruck-Dialog des Systems, Blatt nur wenn gewählt werden muss. */
     express: Boolean = false,
     /** Neues Konto anlegen (Titel, Benutzername, Passwort) – null blendet „Neues Konto“ aus. */
-    onCreate: (suspend (String, String, String, String) -> EntryItem?)? = null,
+    onCreate: (suspend (Matching.NewAccount) -> EntryItem?)? = null,
     /** Website ist unbekannt (Browser über die Tastatur) → im neuen Konto danach fragen */
     askWebsite: Boolean = false,
-    /** Vorschlag für den Benutzernamen eines neuen Kontos (z. B. schon ins Feld getippt) */
-    suggestedUsername: String = ""
+    /** Vorschläge für ein neues Konto: Name, Website und was auf der Seite schon getippt wurde */
+    newAccountTitle: String? = null,
+    suggestedWebsite: String = "",
+    suggestion: () -> PageMemory.Suggestion = { PageMemory.Suggestion("", "") },
+    /** Bekannte Website, wird in der Auswahl angezeigt */
+    site: String? = null,
+    /** Auch bei genau einem Treffer erst wählen lassen */
+    alwaysPick: Boolean = false,
+    /** Ohne passendes Konto gleich das Formular „Neues Konto“ zeigen */
+    startWithNew: () -> Boolean = { false }
 ) {
     val scope = rememberCoroutineScope()
     var unlocked by remember { mutableStateOf(Vault.isUnlocked) }
@@ -119,7 +128,7 @@ fun CredentialSheet(
     var phase by remember { mutableStateOf(Phase.MAIN) }
     var list by remember { mutableStateOf(if (Vault.isUnlocked) sortByRecent(activity, candidates()) else emptyList()) }
     // Mehrere passende Konten im Schnellmodus: erst wählen lassen, nicht einfach das erste nehmen
-    var selected by remember { mutableStateOf(if (express && list.size > 1) null else list.firstOrNull()) }
+    var selected by remember { mutableStateOf(if (alwaysPick || (express && list.size > 1)) null else list.firstOrNull()) }
     var manual by remember { mutableStateOf(false) }
     var needPassword by remember {
         mutableStateOf(
@@ -134,6 +143,8 @@ fun CredentialSheet(
     // Neues Konto
     var newTitle by remember { mutableStateOf(targetName) }
     var newUser by remember { mutableStateOf("") }
+    var newEmail by remember { mutableStateOf("") }
+    var showEmail by remember { mutableStateOf(false) }
     var newWebsite by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf(PasswordTools.generate(20, true, true, true)) }
 
@@ -143,6 +154,22 @@ fun CredentialSheet(
             Phase.PICK -> if (express) onClose() else phase = Phase.MAIN
             else -> onClose()
         }
+    }
+
+    fun openNew() {
+        val s = suggestion()
+        newTitle = newAccountTitle ?: targetName
+        newWebsite = suggestedWebsite
+        newUser = s.username.ifBlank { Matching.commonUsername() }
+        newEmail = s.email
+        showEmail = s.email.isNotBlank()
+        newPassword = PasswordTools.generate(20, true, true, true)
+        error = null
+        phase = Phase.NEW
+    }
+
+    fun openPick() {
+        if (onCreate != null && list.isEmpty() && startWithNew()) openNew() else phase = Phase.PICK
     }
 
     suspend fun afterAuthorized() {
@@ -160,13 +187,13 @@ fun CredentialSheet(
                     phase = Phase.BUSY
                     onChosen(sel, manual)
                 }
-                list.size == 1 -> {
+                list.size == 1 && !alwaysPick -> {
                     phase = Phase.BUSY
                     onChosen(list.first(), false)
                 }
                 else -> {
-                    selected = list.firstOrNull()
-                    phase = Phase.PICK
+                    selected = if (alwaysPick) null else list.firstOrNull()
+                    openPick()
                 }
             }
         } else {
@@ -175,7 +202,7 @@ fun CredentialSheet(
                 phase = Phase.BUSY
                 onChosen(sel, manual)
             } else {
-                phase = Phase.PICK
+                openPick()
             }
         }
     }
@@ -224,7 +251,7 @@ fun CredentialSheet(
     LaunchedEffect(Unit) {
         if (unlocked && list.isNotEmpty() && QuickUnlock.biometricReady(activity)) authorize()
         else if (!unlocked && Prefs.bioEnabled(activity) && QuickUnlock.biometricReady(activity)) authorize()
-        else if (express && unlocked) phase = Phase.PICK
+        else if (express && unlocked) openPick()
     }
 
     // Im Schnellmodus bleibt das Fenster unsichtbar, solange nur der Fingerabdruck läuft
@@ -302,6 +329,12 @@ fun CredentialSheet(
                         onTitle = { newTitle = it },
                         user = newUser,
                         onUser = { newUser = it },
+                        email = if (showEmail) newEmail else null,
+                        onEmail = { newEmail = it },
+                        onOther = {
+                            error = null
+                            phase = Phase.PICK
+                        },
                         website = if (askWebsite) newWebsite else null,
                         onWebsite = { newWebsite = it },
                         password = newPassword,
@@ -321,7 +354,12 @@ fun CredentialSheet(
                         phase = Phase.BUSY
                         scope.launch {
                             val item = try {
-                                create(newTitle, newUser, newPassword, if (askWebsite) newWebsite else "")
+                                create(
+                                    Matching.NewAccount(
+                                        newTitle, newUser, if (showEmail) newEmail else "", newPassword,
+                                        if (askWebsite) newWebsite else null
+                                    )
+                                )
                             } catch (e: Exception) {
                                 error = e.message ?: "Speichern fehlgeschlagen."
                                 null
@@ -345,14 +383,8 @@ fun CredentialSheet(
                         subtitleFor = subtitleFor,
                         hint = untrustedHint,
                         nameHint = targetName,
-                        onNew = if (onCreate != null) ({
-                            newTitle = if (askWebsite) "" else targetName
-                            newWebsite = ""
-                            newUser = suggestedUsername.ifBlank { Matching.commonUsername() }
-                            newPassword = PasswordTools.generate(20, true, true, true)
-                            error = null
-                            phase = Phase.NEW
-                        }) else null
+                        site = site,
+                        onNew = if (onCreate != null) ({ openNew() }) else null
                     ) { item, isManual ->
                         selected = item
                         manual = isManual
@@ -520,6 +552,7 @@ private fun PickList(
     subtitleFor: (EntryItem) -> String,
     hint: String?,
     nameHint: String = "",
+    site: String? = null,
     onNew: (() -> Unit)? = null,
     onPick: (EntryItem, Boolean) -> Unit
 ) {
@@ -543,6 +576,7 @@ private fun PickList(
     } else emptyList()
 
     GText("Konto wählen", size = 20.sp, weight = FontWeight.Bold)
+    site?.let { GText(it, size = 13.sp, color = Glass.Tertiary, textAlign = TextAlign.Center, maxLines = 1) }
     hint?.let { GText(it, size = 13.sp, color = Glass.Orange, textAlign = TextAlign.Center) }
     if (allowOther) {
         val shape = RoundedCornerShape(14.dp)
@@ -632,6 +666,9 @@ private fun NewAccount(
     onTitle: (String) -> Unit,
     user: String,
     onUser: (String) -> Unit,
+    email: String?,
+    onEmail: (String) -> Unit,
+    onOther: () -> Unit,
     website: String?,
     onWebsite: (String) -> Unit,
     password: String,
@@ -660,6 +697,12 @@ private fun NewAccount(
             GlassField(value = user, onValueChange = onUser, placeholder = "E-Mail oder Telefonnummer", modifier = Modifier.fillMaxWidth())
         }
         RowDivider()
+        if (email != null) {
+            NewField("E-Mail") {
+                GlassField(value = email, onValueChange = onEmail, placeholder = "E-Mail", modifier = Modifier.fillMaxWidth())
+            }
+            RowDivider()
+        }
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -677,6 +720,10 @@ private fun NewAccount(
     }
     error?.let { GText(it, size = 13.sp, color = Glass.Red, textAlign = TextAlign.Center) }
     PrimaryButton("Sichern und ausfüllen", onClick = onSave)
+    Box(
+        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).glassClick("Vorhandenes Konto wählen", onClick = onOther),
+        contentAlignment = Alignment.Center
+    ) { GText("Vorhandenes Konto wählen", size = 15.sp, weight = FontWeight.Medium, color = Glass.Blue, maxLines = 1) }
 }
 
 @Composable

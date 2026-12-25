@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
 import at.qeyvacy.app.QeyvacyApp
 import at.qeyvacy.app.core.EntryItem
+import at.qeyvacy.app.autofill.PageMemory
 import at.qeyvacy.app.core.Matching
 import at.qeyvacy.app.core.Origins
 import at.qeyvacy.app.core.Prefs
@@ -44,8 +45,11 @@ class KeyboardPickActivity : FragmentActivity() {
             return
         }
         browser = Origins.isBrowser(this, pkg)
-        requester = Requester.build(this, pkg, null, null)
-        val name = appLabel(pkg)
+        // Im Browser: die Website, die der Browser dem Autofill gerade gemeldet hat
+        val page = if (browser) PageMemory.pageFor(pkg) else null
+        requester = Requester.build(this, pkg, page?.domain, page?.scheme)
+        val site = requester.webDomain
+        val name = site ?: appLabel(pkg)
 
         setContent {
             CredentialSheet(
@@ -54,14 +58,23 @@ class KeyboardPickActivity : FragmentActivity() {
                 requester = requester,
                 subtitleFor = { item -> item.username.ifBlank { "Passwort" } },
                 // Im Browser kennt die Tastatur die Website nicht → bewusst selbst wählen
-                untrustedHint = if (browser) "Die Tastatur sieht die Website nicht – bitte das richtige Konto bewusst wählen." else null,
-                candidates = { if (browser) emptyList() else Matching.candidates(requester) },
+                untrustedHint = if (browser && site == null) "Die Tastatur sieht die Website nicht – bitte das richtige Konto bewusst wählen." else null,
+                candidates = { if (browser && site == null) emptyList() else Matching.candidates(requester) },
                 onChosen = { item, linked -> chosen(item, linked) },
                 onClose = { finish() },
                 express = true,
-                onCreate = { title, user, pw, site -> Matching.createFor(requester, title, user, pw, site) },
+                onCreate = { n -> Matching.createFor(requester, n, linkApp = !browser) },
                 askWebsite = browser,
-                suggestedUsername = intent.getStringExtra(EXTRA_TYPED).orEmpty()
+                newAccountTitle = if (browser) site?.let { PageMemory.siteTitle(it) }.orEmpty() else null,
+                suggestedWebsite = site.orEmpty(),
+                suggestion = { PageMemory.suggestion(pkg) },
+                site = site,
+                // Aus der Tastatur im Browser nie ungefragt ausfüllen: erst Website zeigen und Konto antippen
+                alwaysPick = browser,
+                // Unbekannte Website ohne ähnliches Konto → gleich das ausgefüllte Formular
+                startWithNew = {
+                    site != null && Vault.entries.value.none { it.title.contains(PageMemory.siteTitle(site), ignoreCase = true) }
+                }
             )
         }
     }
@@ -72,12 +85,13 @@ class KeyboardPickActivity : FragmentActivity() {
             finish()
             return
         }
-        if (manuallyChosen && !browser) {
+        if (manuallyChosen && (!browser || requester.verifiedDomain != null)) {
             try {
                 Matching.link(item.id, requester)
             } catch (_: Exception) {
             }
         }
+        PageMemory.clearTyped()
         Prefs.markRecent(this, item.id.toString())
         KeyboardBridge.service?.setCredential(
             PickedCredential(
@@ -102,6 +116,5 @@ class KeyboardPickActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_PACKAGE = "qeyvacy.kb.package"
-        const val EXTRA_TYPED = "qeyvacy.kb.typed"
     }
 }

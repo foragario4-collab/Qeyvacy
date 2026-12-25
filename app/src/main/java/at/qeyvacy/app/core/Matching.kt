@@ -58,23 +58,24 @@ object Matching {
         }
     }
 
-    /** Verknüpft einen von Hand gewählten Eintrag mit der App (inkl. Signatur) oder Website. */
+    /** Angaben für ein neues Konto. [website] null = geprüfte Website des Browsers verwenden. */
+    class NewAccount(val title: String, val username: String, val email: String, val password: String, val website: String?)
+
     /**
      * Legt ein neues Konto für die anfragende App bzw. Website an (wie „Neues Passwort“ am iPhone).
      * Die Website wird nur übernommen, wenn der Browser vertrauenswürdig ist; die App immer mit Signatur.
      */
-    suspend fun createFor(requester: Requester, title: String, username: String, password: String, website: String = ""): EntryItem? {
+    suspend fun createFor(requester: Requester, account: NewAccount, linkApp: Boolean = true): EntryItem? {
         val info = com.kunzisoft.keepass.model.EntryInfo()
-        info.title = title.trim()
-        info.username = username.trim()
-        info.password = password.toCharArray()
-        val typed = websiteHost(website)
-        when {
-            requester.verifiedDomain != null -> info.url = "https://${requester.verifiedDomain}"
-            typed != null -> info.url = "https://$typed"
-        }
+        info.title = account.title.trim()
+        info.username = account.username.trim()
+        info.password = account.password.toCharArray()
+        val email = account.email.trim()
+        if (email.isNotEmpty() && !email.equals(info.username, true)) info.notes = "E-Mail: $email"
+        val host = if (account.website != null) websiteHost(account.website) else requester.verifiedDomain
+        if (host != null) info.url = "https://$host"
         val id = Vault.saveEntry(info, isNew = true)
-        if (!requester.isWeb) {
+        if (linkApp && !requester.isWeb) {
             try {
                 link(id, requester)
             } catch (_: Exception) {
@@ -96,6 +97,7 @@ object Matching {
         Vault.entries.value.map { it.username.trim() }.filter { it.isNotEmpty() }
             .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: ""
 
+    /** Verknüpft einen von Hand gewählten Eintrag mit der App (inkl. Signatur) oder Website. */
     suspend fun link(id: UUID, requester: Requester) {
         val info = Vault.entryInfo(id, raw = true) ?: return
         if (requester.isWeb) {

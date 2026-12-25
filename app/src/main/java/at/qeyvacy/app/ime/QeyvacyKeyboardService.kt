@@ -150,6 +150,8 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         }
+        captureJob?.cancel()
+        fieldNo++
         resetWord()
         prevWord = null
         state.inline = emptyList()
@@ -625,6 +627,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         candidatesStart: Int, candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        captureTypedSoon()
         if (composing.isNotEmpty()) {
             val consistent = if (candidatesStart >= 0) {
                 newSelStart == newSelEnd && newSelStart == candidatesEnd
@@ -951,21 +954,41 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         val pkg = currentInputEditorInfo?.packageName ?: return
         if (pkg == packageName) return
         commitComposing(autocorrect = false, trailing = "")
+        captureTyped()
         KeyboardBridge.service = this
         val intent = Intent(this, KeyboardPickActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
             putExtra(KeyboardPickActivity.EXTRA_PACKAGE, pkg)
-            // Schon ins Benutzername-Feld getippt? → Vorschlag für „Neues Konto“ (nie aus Passwortfeldern)
-            if (state.kind != FieldKind.PASSWORD) {
-                val ic = currentInputConnection
-                val typed = (ic?.getTextBeforeCursor(200, 0)?.toString().orEmpty() +
-                    ic?.getTextAfterCursor(200, 0)?.toString().orEmpty()).trim()
-                if (typed.isNotEmpty() && !typed.contains('\n')) putExtra(KeyboardPickActivity.EXTRA_TYPED, typed)
-            }
         }
         try {
             startActivity(intent)
         } catch (_: Exception) {
+        }
+    }
+
+    private var fieldNo = 0
+    private var captureJob: Job? = null
+
+    /** E-Mail bzw. Benutzername aus dem aktuellen Feld als Vorschlag für „Neues Konto“ merken (nur im Arbeitsspeicher). */
+    private fun captureTyped() {
+        captureJob?.cancel()
+        val info = currentInputEditorInfo ?: return
+        val pkg = info.packageName ?: return
+        if (pkg == packageName || multiLine) return
+        if (state.kind != FieldKind.TEXT && state.kind != FieldKind.EMAIL && state.kind != FieldKind.PHONE) return
+        if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_SEND) return
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(120, 0)?.toString() ?: return
+        val after = ic.getTextAfterCursor(120, 0)?.toString().orEmpty()
+        val hint = listOf(info.hintText, info.label, info.fieldName).joinToString(" ") { it?.toString().orEmpty() }
+        at.qeyvacy.app.autofill.PageMemory.onTyped(pkg, fieldNo, before + after, hint)
+    }
+
+    private fun captureTypedSoon() {
+        captureJob?.cancel()
+        captureJob = scope.launch {
+            delay(120)
+            captureTyped()
         }
     }
 
@@ -988,8 +1011,20 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     /** „N26 – Passwort“ bzw. „N26 – name@mail.at“ statt nur „Konto wählen“. */
     private fun updateAccountLabel(info: EditorInfo) {
         val pkg = info.packageName
-        if (pkg.isNullOrBlank() || pkg == packageName || at.qeyvacy.app.core.Origins.isBrowser(this, pkg)) {
+        if (pkg.isNullOrBlank() || pkg == packageName) {
             state.accountLabel = "Konto wählen"
+            return
+        }
+        if (at.qeyvacy.app.core.Origins.isBrowser(this, pkg)) {
+            val page = at.qeyvacy.app.autofill.PageMemory.pageFor(pkg)
+            val site = page?.domain
+            state.accountLabel = when {
+                site == null -> "Konto wählen"
+                at.qeyvacy.app.core.Vault.isUnlocked && at.qeyvacy.app.core.Matching.candidates(
+                    at.qeyvacy.app.core.Requester.build(this, pkg, site, page.scheme)
+                ).isEmpty() -> "$site – Neues Konto"
+                else -> "$site – Passwort"
+            }
             return
         }
         val name = try {
@@ -1032,6 +1067,10 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             } else if (autoFill == 1) {
                 if (empty && c.username.isNotEmpty()) ic.commitText(c.username, 1)
                 autoFill = 2
+                ic.performEditorAction(EditorInfo.IME_ACTION_NEXT)
+            } else if (!empty && autoFill in 2..3) {
+                // E-Mail und Benutzername sind schon ausgefüllt → weiter bis zum Passwort
+                autoFill++
                 ic.performEditorAction(EditorInfo.IME_ACTION_NEXT)
             }
         }
