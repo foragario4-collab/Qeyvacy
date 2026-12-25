@@ -107,7 +107,9 @@ fun CredentialSheet(
     /** Schnell wie am iPhone: nur der Fingerabdruck-Dialog des Systems, Blatt nur wenn gewählt werden muss. */
     express: Boolean = false,
     /** Neues Konto anlegen (Titel, Benutzername, Passwort) – null blendet „Neues Konto“ aus. */
-    onCreate: (suspend (String, String, String) -> EntryItem?)? = null,
+    onCreate: (suspend (String, String, String, String) -> EntryItem?)? = null,
+    /** Website ist unbekannt (Browser über die Tastatur) → im neuen Konto danach fragen */
+    askWebsite: Boolean = false,
     /** Vorschlag für den Benutzernamen eines neuen Kontos (z. B. schon ins Feld getippt) */
     suggestedUsername: String = ""
 ) {
@@ -132,6 +134,7 @@ fun CredentialSheet(
     // Neues Konto
     var newTitle by remember { mutableStateOf(targetName) }
     var newUser by remember { mutableStateOf("") }
+    var newWebsite by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf(PasswordTools.generate(20, true, true, true)) }
 
     BackHandler {
@@ -299,6 +302,8 @@ fun CredentialSheet(
                         onTitle = { newTitle = it },
                         user = newUser,
                         onUser = { newUser = it },
+                        website = if (askWebsite) newWebsite else null,
+                        onWebsite = { newWebsite = it },
                         password = newPassword,
                         onRegenerate = { newPassword = PasswordTools.generate(20, true, true, true) },
                         error = error
@@ -308,11 +313,15 @@ fun CredentialSheet(
                             error = "Bitte einen Namen eingeben."
                             return@NewAccount
                         }
+                        if (askWebsite && newWebsite.isNotBlank() && Matching.websiteHost(newWebsite) == null) {
+                            error = "Bitte die Website so eingeben: bolt.eu"
+                            return@NewAccount
+                        }
                         error = null
                         phase = Phase.BUSY
                         scope.launch {
                             val item = try {
-                                create(newTitle, newUser, newPassword)
+                                create(newTitle, newUser, newPassword, if (askWebsite) newWebsite else "")
                             } catch (e: Exception) {
                                 error = e.message ?: "Speichern fehlgeschlagen."
                                 null
@@ -337,7 +346,8 @@ fun CredentialSheet(
                         hint = untrustedHint,
                         nameHint = targetName,
                         onNew = if (onCreate != null) ({
-                            newTitle = targetName
+                            newTitle = if (askWebsite) "" else targetName
+                            newWebsite = ""
                             newUser = suggestedUsername.ifBlank { Matching.commonUsername() }
                             newPassword = PasswordTools.generate(20, true, true, true)
                             error = null
@@ -622,6 +632,8 @@ private fun NewAccount(
     onTitle: (String) -> Unit,
     user: String,
     onUser: (String) -> Unit,
+    website: String?,
+    onWebsite: (String) -> Unit,
     password: String,
     onRegenerate: () -> Unit,
     error: String?,
@@ -638,6 +650,12 @@ private fun NewAccount(
     ) {
         NewField("Name") { GlassField(value = title, onValueChange = onTitle, placeholder = "z. B. Bolt", modifier = Modifier.fillMaxWidth()) }
         RowDivider()
+        if (website != null) {
+            NewField("Website") {
+                GlassField(value = website, onValueChange = onWebsite, placeholder = "z. B. bolt.eu", modifier = Modifier.fillMaxWidth())
+            }
+            RowDivider()
+        }
         NewField("Benutzername") {
             GlassField(value = user, onValueChange = onUser, placeholder = "E-Mail oder Telefonnummer", modifier = Modifier.fillMaxWidth())
         }

@@ -63,12 +63,16 @@ object Matching {
      * Legt ein neues Konto für die anfragende App bzw. Website an (wie „Neues Passwort“ am iPhone).
      * Die Website wird nur übernommen, wenn der Browser vertrauenswürdig ist; die App immer mit Signatur.
      */
-    suspend fun createFor(requester: Requester, title: String, username: String, password: String): EntryItem? {
+    suspend fun createFor(requester: Requester, title: String, username: String, password: String, website: String = ""): EntryItem? {
         val info = com.kunzisoft.keepass.model.EntryInfo()
         info.title = title.trim()
         info.username = username.trim()
         info.password = password.toCharArray()
-        requester.verifiedDomain?.let { info.url = "https://$it" }
+        val typed = websiteHost(website)
+        when {
+            requester.verifiedDomain != null -> info.url = "https://${requester.verifiedDomain}"
+            typed != null -> info.url = "https://$typed"
+        }
         val id = Vault.saveEntry(info, isNew = true)
         if (!requester.isWeb) {
             try {
@@ -77,6 +81,14 @@ object Matching {
             }
         }
         return Vault.entries.value.find { it.id == id }
+    }
+
+    /** „Bolt.eu/login“ → „bolt.eu“; null, wenn das keine Adresse ist. */
+    fun websiteHost(value: String): String? {
+        var v = value.trim().lowercase()
+        if (v.isEmpty()) return null
+        v = v.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#').removePrefix("www.")
+        return if (v.contains('.') && !v.contains(' ') && v.length <= 253) v else null
     }
 
     /** Am häufigsten verwendeter Benutzername im Tresor – Vorschlag für ein neues Konto. */

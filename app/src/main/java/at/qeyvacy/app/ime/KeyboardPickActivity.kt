@@ -59,7 +59,8 @@ class KeyboardPickActivity : FragmentActivity() {
                 onChosen = { item, linked -> chosen(item, linked) },
                 onClose = { finish() },
                 express = true,
-                onCreate = { title, user, pw -> Matching.createFor(requester, title, user, pw) },
+                onCreate = { title, user, pw, site -> Matching.createFor(requester, title, user, pw, site) },
+                askWebsite = browser,
                 suggestedUsername = intent.getStringExtra(EXTRA_TYPED).orEmpty()
             )
         }

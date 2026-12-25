@@ -1098,7 +1098,9 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         // Vorschläge von Qeyvacys eigenem Autofill nicht als Systemchip zeigen: dessen Bestätigungsfenster
         // liegt in der Aufgabe der fremden App, und Banking-Apps wie N26 beenden sich dann bei gesperrtem
         // Tresor. Stattdessen der eigene Konto-Knopf („N26 – Passwort“), der ein eigenes Fenster öffnet.
-        if (ownAutofillActive()) {
+        // Im Browser aber den Systemvorschlag lassen: nur das Autofill kennt dort die Website sicher.
+        val inBrowser = currentInputEditorInfo?.packageName?.let { at.qeyvacy.app.core.Origins.isBrowser(this, it) } == true
+        if (ownAutofillActive() && !inBrowser) {
             state.inline = emptyList()
             state.loginField = true
             currentInputEditorInfo?.let { updateAccountLabel(it) }
