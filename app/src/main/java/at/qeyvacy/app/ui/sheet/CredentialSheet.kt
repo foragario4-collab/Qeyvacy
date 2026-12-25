@@ -228,7 +228,7 @@ fun CredentialSheet(
     }
 
     // Im Schnellmodus bleibt das Fenster unsichtbar, solange nur der Fingerabdruck läuft
-    val sheetVisible = !express || phase == Phase.PICK || needPassword || error != null
+    val sheetVisible = !express || phase == Phase.PICK || phase == Phase.NEW || needPassword || error != null
     if (!sheetVisible) return
 
     Box(
