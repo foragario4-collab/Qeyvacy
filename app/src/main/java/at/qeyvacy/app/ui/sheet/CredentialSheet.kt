@@ -58,6 +58,9 @@ import at.qeyvacy.app.core.Vault
 import at.qeyvacy.app.ui.GIcon
 import at.qeyvacy.app.ui.GText
 import at.qeyvacy.app.ui.GlassField
+import at.qeyvacy.app.ui.PrimaryButton
+import at.qeyvacy.app.core.PasswordTools
+import at.qeyvacy.app.core.Matching
 import at.qeyvacy.app.ui.GlassIcons
 import at.qeyvacy.app.ui.LetterTile
 import at.qeyvacy.app.ui.RowDivider
@@ -81,7 +84,7 @@ object SheetHost {
     }
 }
 
-private enum class Phase { MAIN, PICK, BUSY }
+private enum class Phase { MAIN, PICK, NEW, BUSY }
 
 /**
  * @param candidates passende Einträge (wird erst nach dem Entsperren abgefragt)
@@ -102,7 +105,11 @@ fun CredentialSheet(
     allowOtherAccounts: Boolean = true,
     otherFilter: (EntryItem) -> Boolean = { it.hasPassword },
     /** Schnell wie am iPhone: nur der Fingerabdruck-Dialog des Systems, Blatt nur wenn gewählt werden muss. */
-    express: Boolean = false
+    express: Boolean = false,
+    /** Neues Konto anlegen (Titel, Benutzername, Passwort) – null blendet „Neues Konto“ aus. */
+    onCreate: (suspend (String, String, String) -> EntryItem?)? = null,
+    /** Vorschlag für den Benutzernamen eines neuen Kontos (z. B. schon ins Feld getippt) */
+    suggestedUsername: String = ""
 ) {
     val scope = rememberCoroutineScope()
     var unlocked by remember { mutableStateOf(Vault.isUnlocked) }
@@ -122,8 +129,17 @@ fun CredentialSheet(
     var error by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
 
+    // Neues Konto
+    var newTitle by remember { mutableStateOf(targetName) }
+    var newUser by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf(PasswordTools.generate(20, true, true, true)) }
+
     BackHandler {
-        if (phase == Phase.PICK) phase = Phase.MAIN else onClose()
+        when (phase) {
+            Phase.NEW -> phase = Phase.PICK
+            Phase.PICK -> if (express) onClose() else phase = Phase.MAIN
+            else -> onClose()
+        }
     }
 
     suspend fun afterAuthorized() {
@@ -277,7 +293,40 @@ fun CredentialSheet(
                     }
                 }
 
-                if (phase == Phase.PICK) {
+                if (phase == Phase.NEW) {
+                    NewAccount(
+                        title = newTitle,
+                        onTitle = { newTitle = it },
+                        user = newUser,
+                        onUser = { newUser = it },
+                        password = newPassword,
+                        onRegenerate = { newPassword = PasswordTools.generate(20, true, true, true) },
+                        error = error
+                    ) {
+                        val create = onCreate ?: return@NewAccount
+                        if (newTitle.isBlank()) {
+                            error = "Bitte einen Namen eingeben."
+                            return@NewAccount
+                        }
+                        error = null
+                        phase = Phase.BUSY
+                        scope.launch {
+                            val item = try {
+                                create(newTitle, newUser, newPassword)
+                            } catch (e: Exception) {
+                                error = e.message ?: "Speichern fehlgeschlagen."
+                                null
+                            }
+                            if (item == null) {
+                                if (error == null) error = "Speichern fehlgeschlagen."
+                                phase = Phase.NEW
+                            } else {
+                                // Schon verknüpft → als „passend“ ausfüllen
+                                onChosen(item, false)
+                            }
+                        }
+                    }
+                } else if (phase == Phase.PICK) {
                     PickList(
                         unlockedList = list,
                         allowOther = allowOtherAccounts,
@@ -286,7 +335,14 @@ fun CredentialSheet(
                         onQuery = { query = it },
                         subtitleFor = subtitleFor,
                         hint = untrustedHint,
-                        nameHint = targetName
+                        nameHint = targetName,
+                        onNew = if (onCreate != null) ({
+                            newTitle = targetName
+                            newUser = suggestedUsername.ifBlank { Matching.commonUsername() }
+                            newPassword = PasswordTools.generate(20, true, true, true)
+                            error = null
+                            phase = Phase.NEW
+                        }) else null
                     ) { item, isManual ->
                         selected = item
                         manual = isManual
@@ -454,6 +510,7 @@ private fun PickList(
     subtitleFor: (EntryItem) -> String,
     hint: String?,
     nameHint: String = "",
+    onNew: (() -> Unit)? = null,
     onPick: (EntryItem, Boolean) -> Unit
 ) {
     val matches = unlockedList
@@ -504,6 +561,10 @@ private fun PickList(
             .verticalScroll(rememberScrollState())
     ) {
         var first = true
+        if (onNew != null) {
+            NewRow(onNew)
+            first = false
+        }
         matches.forEach { item ->
             if (!first) RowDivider()
             first = false
@@ -529,6 +590,83 @@ private fun PickList(
         )
     }
     Box(Modifier.width(1.dp).height(2.dp))
+}
+
+/** Erste Zeile der Kontoauswahl: neues Konto mit sicherem Passwort anlegen */
+@Composable
+private fun NewRow(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .glassClick("Neues Konto", onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Glass.Blue.copy(alpha = 0.22f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) { GIcon(GlassIcons.Plus, Glass.Blue, 17.dp) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            GText("Neues Konto", size = 16.sp, weight = FontWeight.SemiBold, color = Glass.Blue, maxLines = 1)
+            GText("Mit sicherem Passwort anlegen", size = 13.sp, color = Glass.Tertiary, maxLines = 1)
+        }
+    }
+}
+
+/** Neues Konto: Name und Benutzername eintragen, Passwort ist schon erzeugt. */
+@Composable
+private fun NewAccount(
+    title: String,
+    onTitle: (String) -> Unit,
+    user: String,
+    onUser: (String) -> Unit,
+    password: String,
+    onRegenerate: () -> Unit,
+    error: String?,
+    onSave: () -> Unit
+) {
+    GText("Neues Konto", size = 20.sp, weight = FontWeight.Bold)
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Glass.Fill07, shape)
+            .border(1.dp, Glass.Stroke12, shape)
+    ) {
+        NewField("Name") { GlassField(value = title, onValueChange = onTitle, placeholder = "z. B. Bolt", modifier = Modifier.fillMaxWidth()) }
+        RowDivider()
+        NewField("Benutzername") {
+            GlassField(value = user, onValueChange = onUser, placeholder = "E-Mail oder Telefonnummer", modifier = Modifier.fillMaxWidth())
+        }
+        RowDivider()
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                GText("Passwort", size = 12.sp, color = Glass.Tertiary)
+                GText(password, size = 15.sp, family = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1)
+            }
+            Box(
+                Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).glassClick("Neues Passwort erzeugen", onClick = onRegenerate)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) { GText("Neu", size = 14.sp, weight = FontWeight.SemiBold, color = Glass.Blue) }
+        }
+    }
+    error?.let { GText(it, size = 13.sp, color = Glass.Red, textAlign = TextAlign.Center) }
+    PrimaryButton("Sichern und ausfüllen", onClick = onSave)
+}
+
+@Composable
+private fun NewField(label: String, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        GText(label, size = 12.sp, color = Glass.Tertiary)
+        content()
+    }
 }
 
 @Composable

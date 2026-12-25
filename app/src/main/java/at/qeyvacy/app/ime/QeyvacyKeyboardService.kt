@@ -955,6 +955,13 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         val intent = Intent(this, KeyboardPickActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
             putExtra(KeyboardPickActivity.EXTRA_PACKAGE, pkg)
+            // Schon ins Benutzername-Feld getippt? → Vorschlag für „Neues Konto“ (nie aus Passwortfeldern)
+            if (state.kind != FieldKind.PASSWORD) {
+                val ic = currentInputConnection
+                val typed = (ic?.getTextBeforeCursor(200, 0)?.toString().orEmpty() +
+                    ic?.getTextAfterCursor(200, 0)?.toString().orEmpty()).trim()
+                if (typed.isNotEmpty() && !typed.contains('\n')) putExtra(KeyboardPickActivity.EXTRA_TYPED, typed)
+            }
         }
         try {
             startActivity(intent)

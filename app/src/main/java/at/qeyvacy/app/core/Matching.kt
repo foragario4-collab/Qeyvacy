@@ -59,6 +59,31 @@ object Matching {
     }
 
     /** Verknüpft einen von Hand gewählten Eintrag mit der App (inkl. Signatur) oder Website. */
+    /**
+     * Legt ein neues Konto für die anfragende App bzw. Website an (wie „Neues Passwort“ am iPhone).
+     * Die Website wird nur übernommen, wenn der Browser vertrauenswürdig ist; die App immer mit Signatur.
+     */
+    suspend fun createFor(requester: Requester, title: String, username: String, password: String): EntryItem? {
+        val info = com.kunzisoft.keepass.model.EntryInfo()
+        info.title = title.trim()
+        info.username = username.trim()
+        info.password = password.toCharArray()
+        requester.verifiedDomain?.let { info.url = "https://$it" }
+        val id = Vault.saveEntry(info, isNew = true)
+        if (!requester.isWeb) {
+            try {
+                link(id, requester)
+            } catch (_: Exception) {
+            }
+        }
+        return Vault.entries.value.find { it.id == id }
+    }
+
+    /** Am häufigsten verwendeter Benutzername im Tresor – Vorschlag für ein neues Konto. */
+    fun commonUsername(): String =
+        Vault.entries.value.map { it.username.trim() }.filter { it.isNotEmpty() }
+            .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: ""
+
     suspend fun link(id: UUID, requester: Requester) {
         val info = Vault.entryInfo(id, raw = true) ?: return
         if (requester.isWeb) {

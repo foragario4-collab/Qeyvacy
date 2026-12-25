@@ -72,6 +72,7 @@ class AutofillActivity : FragmentActivity() {
                     "Unbekannter Browser – Website nicht bestätigt. Nur bewusst wählen." else null,
                 candidates = { Matching.candidates(requester) },
                 onChosen = { item, linked -> fill(item, linked) },
+                onCreate = { title, user, pw -> Matching.createFor(requester, title, user, pw) },
                 onClose = {
                     setResult(RESULT_CANCELED)
                     finish()

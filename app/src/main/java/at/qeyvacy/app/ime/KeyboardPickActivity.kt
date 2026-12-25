@@ -58,7 +58,9 @@ class KeyboardPickActivity : FragmentActivity() {
                 candidates = { if (browser) emptyList() else Matching.candidates(requester) },
                 onChosen = { item, linked -> chosen(item, linked) },
                 onClose = { finish() },
-                express = true
+                express = true,
+                onCreate = { title, user, pw -> Matching.createFor(requester, title, user, pw) },
+                suggestedUsername = intent.getStringExtra(EXTRA_TYPED).orEmpty()
             )
         }
     }
@@ -99,5 +101,6 @@ class KeyboardPickActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_PACKAGE = "qeyvacy.kb.package"
+        const val EXTRA_TYPED = "qeyvacy.kb.typed"
     }
 }
