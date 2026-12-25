@@ -105,6 +105,7 @@ object Vault {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        VaultMirror.init(appContext)
         _state.value = if (Prefs.fileUri(appContext) != null) VaultState.Locked else VaultState.NoFile
     }
 
@@ -145,6 +146,7 @@ object Vault {
                 limits = limits()
             )
             replaceInternal(tmp)
+            VaultMirror.syncSoon(appContext, internalFile())
         } else {
             db.saveData(
                 cacheFile = cache,
@@ -188,8 +190,14 @@ object Vault {
                 copyLimited(input, tmp)
                 if (!looksLikeKeePass(tmp)) throw VaultException("Das ist keine KeePass-Datei (.kdbx).")
                 closeInternal()
+                val hash = VaultMirror.hash(FileInputStream(tmp))
+                // Alte Verknüpfung zuerst lösen: der neue Tresor darf nicht in die Datei des alten
+                VaultMirror.unlink(appContext)
                 replaceInternal(tmp)
-                Prefs.setFile(appContext, INTERNAL, displayName(uri))
+                val name = displayName(uri)
+                Prefs.setFile(appContext, INTERNAL, name)
+                // Änderungen ab jetzt auch in diese Datei schreiben (falls Android das erlaubt)
+                VaultMirror.link(appContext, uri, name, hash)
                 lock()
                 _state.value = VaultState.Locked
             } catch (e: Exception) {
@@ -251,6 +259,33 @@ object Vault {
             }
         }
     }
+
+    /**
+     * Führt ab jetzt die gewählte Datei mit und schreibt den aktuellen Stand gleich hinein.
+     * Vorhandener Inhalt wird überschrieben – vorher nachfragen!
+     */
+    suspend fun linkFile(uri: Uri): VaultMirror.State = withContext(Dispatchers.IO) {
+        if (!isInternal()) throw VaultException("Bitte den Tresor zuerst in die App übernehmen.")
+        val head = ByteArray(4)
+        val n = try {
+            appContext.contentResolver.openInputStream(uri)?.use { it.read(head) } ?: -1
+        } catch (_: Exception) {
+            -1
+        }
+        val sig = (head[0].toInt() and 0xFF) or ((head[1].toInt() and 0xFF) shl 8) or
+                ((head[2].toInt() and 0xFF) shl 16) or ((head[3].toInt() and 0xFF) shl 24)
+        // Nur eine leere (neue) oder eine KeePass-Datei überschreiben, nie etwas anderes
+        if (n > 0 && sig != 0x9AA2D903.toInt()) throw VaultException("Das ist keine KeePass-Datei (.kdbx).")
+        if (!VaultMirror.link(appContext, uri, displayName(uri), null)) {
+            throw VaultException("Android erlaubt hier kein dauerhaftes Speichern. Bitte einen anderen Ort wählen.")
+        }
+        VaultMirror.sync(appContext, internalFile(), force = true)
+    }
+
+    fun unlinkFile() = VaultMirror.unlink(appContext)
+
+    /** Nach Rückfrage: Stand aus der App in die Datei schreiben, auch wenn sie woanders geändert wurde. */
+    suspend fun forceSyncFile(): VaultMirror.State = VaultMirror.sync(appContext, internalFile(), force = true)
 
     /** Speichert eine Sicherungskopie (verschlüsselte .kdbx-Datei) an einem frei gewählten Ort. */
     suspend fun exportTo(uri: Uri) = withContext(Dispatchers.IO) {
@@ -320,6 +355,7 @@ object Vault {
                 engine.randomize()
                 configureStrongArgon2(engine)
                 db.checkVersion()
+                VaultMirror.unlink(appContext)
                 saveTo(db, INTERNAL, credential)
                 db.loaded = true
                 database = db
@@ -396,6 +432,7 @@ object Vault {
                     refreshInternal()
                     UnlockGuard.reset(appContext)
                     _state.value = VaultState.Unlocked
+                    if (target == INTERNAL) VaultMirror.syncSoon(appContext, internalFile())
                     return@withLock
                 } catch (e: Exception) {
                     db.clearAndClose(binaryDir())

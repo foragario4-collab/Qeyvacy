@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -153,6 +154,26 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
         }
     }
 
+    val mirrorState by at.qeyvacy.app.core.VaultMirror.state.collectAsState()
+    var mirrorDialog by remember { mutableStateOf(false) }
+    var mirrorChoose by remember { mutableStateOf(false) }
+    fun linkMirror(uri: Uri?) {
+        if (uri != null) scope.launch {
+            try {
+                when (Vault.linkFile(uri)) {
+                    at.qeyvacy.app.core.VaultMirror.State.OK -> toast("Gespeichert – die Datei bleibt ab jetzt aktuell")
+                    else -> toast("In diese Datei kann nicht geschrieben werden.")
+                }
+            } catch (e: Exception) {
+                toast(e.message ?: "Datei konnte nicht verknüpft werden.")
+            }
+        }
+    }
+    val mirrorExisting = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> linkMirror(uri) }
+    val mirrorNew = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri: Uri? -> linkMirror(uri) }
+
     val exportFile = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri: Uri? ->
@@ -254,6 +275,20 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 ) {
                     if (!internal) confirmMove = true
                 }
+                if (internal) {
+                    RowDivider()
+                    ValueRow(
+                        "Auch in Datei speichern", "K", Glass.Teal,
+                        when (mirrorState) {
+                            at.qeyvacy.app.core.VaultMirror.State.OFF -> "Aus"
+                            at.qeyvacy.app.core.VaultMirror.State.OK -> "Aktuell"
+                            at.qeyvacy.app.core.VaultMirror.State.CHANGED -> "Prüfen"
+                            at.qeyvacy.app.core.VaultMirror.State.ERROR -> "Fehler"
+                        }
+                    ) {
+                        if (mirrorState == at.qeyvacy.app.core.VaultMirror.State.OFF) mirrorChoose = true else mirrorDialog = true
+                    }
+                }
                 RowDivider()
                 ValueRow(
                     "Sicherung exportieren", "S", Glass.Blue,
@@ -278,8 +313,12 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
             }
 
             GText(
-                "Der Tresor liegt geschützt im privaten Speicher der App und kann nicht versehentlich verschoben oder gelöscht werden. " +
-                    "Beim Deinstallieren wird er mit gelöscht – exportiere darum ab und zu eine Sicherung.",
+                if (mirrorState == at.qeyvacy.app.core.VaultMirror.State.OFF)
+                    "Der Tresor liegt geschützt in der App und wird beim Deinstallieren mit gelöscht. " +
+                        "Schalte „Auch in Datei speichern“ ein, dann bleibt immer eine aktuelle Datei erhalten."
+                else
+                    "Jede Änderung wird in der App und verschlüsselt in „${Prefs.mirrorName(context) ?: "Tresor.kdbx"}“ gespeichert. " +
+                        "Kopiere die Datei ab und zu auf ein anderes Gerät, falls das Handy verloren geht.",
                 size = 13.sp,
                 color = Glass.Tertiary,
                 lineHeight = 18.sp,
@@ -572,7 +611,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
     if (confirmImport) {
         GlassDialog(
             title = "Tresor ersetzen?",
-            text = "Die gewählte .kdbx-Datei wird in die App übernommen und ersetzt den jetzigen Tresor. Exportiere vorher eine Sicherung, falls du ihn noch brauchst.",
+            text = "Die gewählte .kdbx-Datei wird in die App übernommen und ersetzt den jetzigen Tresor. Änderungen werden danach auch in diese Datei gespeichert. Exportiere vorher eine Sicherung, falls du ihn noch brauchst.",
             confirm = "Datei wählen",
             dismiss = "Abbrechen",
             destructive = true,
@@ -581,6 +620,55 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
                 openFile.launch(arrayOf("*/*"))
             },
             onDismiss = { confirmImport = false }
+        )
+    }
+
+    if (mirrorChoose) {
+        GlassDialog(
+            title = "Auch in Datei speichern",
+            text = "Bei einer vorhandenen Datei wird der Inhalt durch den Tresor aus der App ersetzt. Einträge, die nur in der Datei stehen, gehen verloren.",
+            confirm = "Neue Datei",
+            dismiss = "Vorhandene",
+            onConfirm = {
+                mirrorChoose = false
+                mirrorNew.launch("Qeyvacy.kdbx")
+            },
+            onCancel = { mirrorChoose = false },
+            onDismiss = {
+                mirrorChoose = false
+                mirrorExisting.launch(arrayOf("*/*"))
+            }
+        )
+    }
+
+    if (mirrorDialog) {
+        val name = Prefs.mirrorName(context) ?: "Tresor.kdbx"
+        val ok = mirrorState == at.qeyvacy.app.core.VaultMirror.State.OK
+        GlassDialog(
+            title = name,
+            text = when (mirrorState) {
+                at.qeyvacy.app.core.VaultMirror.State.CHANGED ->
+                    "Die Datei wurde außerhalb von Qeyvacy geändert und darum nicht überschrieben. Willst du sie durch den Stand aus der App ersetzen?"
+                at.qeyvacy.app.core.VaultMirror.State.ERROR ->
+                    "Die Datei konnte nicht gespeichert werden. Vielleicht wurde sie verschoben oder gelöscht. In der App ist alles sicher gespeichert."
+                else -> "Die Datei ist auf dem gleichen Stand wie die App."
+            },
+            confirm = if (ok) "Fertig" else if (mirrorState == at.qeyvacy.app.core.VaultMirror.State.CHANGED) "Ersetzen" else "Nochmal",
+            dismiss = "Ausschalten",
+            onConfirm = {
+                mirrorDialog = false
+                if (!ok) scope.launch {
+                    toast(
+                        if (Vault.forceSyncFile() == at.qeyvacy.app.core.VaultMirror.State.OK) "Datei ist aktuell"
+                        else "Die Datei konnte nicht gespeichert werden."
+                    )
+                }
+            },
+            onCancel = { mirrorDialog = false },
+            onDismiss = {
+                mirrorDialog = false
+                Vault.unlinkFile()
+            }
         )
     }
 

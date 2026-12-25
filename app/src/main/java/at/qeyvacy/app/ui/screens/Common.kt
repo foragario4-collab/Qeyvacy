@@ -83,9 +83,11 @@ fun GlassDialog(
     dismiss: String,
     destructive: Boolean = false,
     onConfirm: () -> Unit,
+    /** Daneben getippt oder Zurück – sonst wie der zweite Knopf */
+    onCancel: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+    Dialog(onDismissRequest = onCancel ?: onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
         val shape = RoundedCornerShape(28.dp)
         Column(
             Modifier

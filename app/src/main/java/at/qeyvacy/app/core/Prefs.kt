@@ -48,6 +48,22 @@ object Prefs {
         }
     }
 
+    // ---- Datei, die mit dem Tresor mitgeführt wird ----
+    fun mirrorUri(context: Context): String? = sp(context).getString("mirror_uri", null)
+    fun mirrorName(context: Context): String? = sp(context).getString("mirror_name", null)
+    fun mirrorHash(context: Context): String? = sp(context).getString("mirror_hash", null)
+    fun mirrorWriting(context: Context): Boolean = sp(context).getBoolean("mirror_writing", false)
+    fun setMirror(context: Context, uri: String?, name: String?, hash: String?) = sp(context).edit(commit = true) {
+        putString("mirror_uri", uri)
+        putString("mirror_name", name)
+        putString("mirror_hash", hash)
+        putBoolean("mirror_writing", false)
+    }
+    fun setMirrorHash(context: Context, hash: String?, writing: Boolean) = sp(context).edit(commit = true) {
+        putString("mirror_hash", hash)
+        putBoolean("mirror_writing", writing)
+    }
+
     fun bioCipherText(context: Context): String? = sp(context).getString(KEY_BIO_CIPHER, null)
     fun bioIv(context: Context): String? = sp(context).getString(KEY_BIO_IV, null)
     fun bioStrongBox(context: Context): Boolean = sp(context).getBoolean(KEY_BIO_STRONGBOX, false)
