@@ -964,6 +964,11 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         val intent = Intent(this, KeyboardPickActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
             putExtra(KeyboardPickActivity.EXTRA_PACKAGE, pkg)
+            // Website gilt als bestätigt, wenn das Autofill genau dieses Feld gemeldet hat oder gerade eben
+            putExtra(
+                KeyboardPickActivity.EXTRA_CONFIRMED,
+                state.loginField || (pkg != null && at.qeyvacy.app.autofill.PageMemory.justReported(pkg))
+            )
         }
         try {
             startActivity(intent)

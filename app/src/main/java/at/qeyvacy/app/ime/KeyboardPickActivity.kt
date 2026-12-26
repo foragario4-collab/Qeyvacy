@@ -81,8 +81,8 @@ class KeyboardPickActivity : FragmentActivity() {
                 suggestedWebsite = site.orEmpty(),
                 suggestion = { PageMemory.suggestion(pkg) },
                 site = site,
-                // Aus der Tastatur im Browser nie ungefragt ausfüllen: erst Website zeigen und Konto antippen
-                alwaysPick = browser,
+                // Im Browser direkt ausfüllen nur, wenn die Website für dieses Feld bestätigt ist – sonst antippen lassen
+                alwaysPick = browser && !(requester.verifiedDomain != null && intent.getBooleanExtra(EXTRA_CONFIRMED, false)),
                 // Unbekannte Website ohne ähnliches Konto → gleich das ausgefüllte Formular
                 startWithNew = {
                     site != null && Vault.entries.value.none { it.title.contains(PageMemory.siteTitle(site), ignoreCase = true) }
@@ -128,5 +128,6 @@ class KeyboardPickActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_PACKAGE = "qeyvacy.kb.package"
+        const val EXTRA_CONFIRMED = "qeyvacy.kb.confirmed"
     }
 }

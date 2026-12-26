@@ -64,6 +64,11 @@ object PageMemory {
     fun pageFor(packageName: String): Page? =
         page?.takeIf { it.packageName == packageName && fresh(it.time) }
 
+    /** Hat der Browser die Website in den letzten 30 Sekunden gemeldet? */
+    @Synchronized
+    fun justReported(packageName: String): Boolean =
+        page?.let { it.packageName == packageName && SystemClock.elapsedRealtime() - it.time < 30_000L } == true
+
     /** Von der Tastatur: aktueller Inhalt eines einzeiligen Feldes (nie Passwortfelder). */
     @Synchronized
     fun onTyped(packageName: String, field: Int, text: String, hint: String) {
