@@ -75,6 +75,7 @@ import java.util.Arrays
 import java.util.Stack
 import java.util.UUID
 import java.util.zip.GZIPInputStream
+import com.kunzisoft.keepass.utils.LimitedInputStream
 import javax.crypto.Cipher
 import javax.crypto.CipherInputStream
 import javax.crypto.Mac
@@ -82,6 +83,10 @@ import kotlin.math.min
 
 class DatabaseInputKDBX(database: DatabaseKDBX)
     : DatabaseInput<DatabaseKDBX>(database) {
+
+    private var innerBinaryCount = 0
+    private val MAX_BINARIES = 10_000
+    private val MAX_UNPACKED_SIZE = 512L * 1024 * 1024
 
     private var randomStream: StreamCipher? = null
 
@@ -203,7 +208,7 @@ class DatabaseInputKDBX(database: DatabaseKDBX)
             }
 
             val inputStreamXml: InputStream = when (mDatabase.compressionAlgorithm) {
-                CompressionAlgorithm.GZIP -> GZIPInputStream(plainInputStream)
+                CompressionAlgorithm.GZIP -> LimitedInputStream(GZIPInputStream(plainInputStream), MAX_UNPACKED_SIZE)
                 else -> plainInputStream
             }
 
@@ -279,6 +284,8 @@ class DatabaseInputKDBX(database: DatabaseKDBX)
                     header.innerRandomStreamKey = data
                 }
                 DatabaseHeaderKDBX.PwDbInnerHeaderV4Fields.Binary -> {
+                    // Qeyvacy: Anzahl begrenzen (Aufnahme in den Pool wird sonst quadratisch langsam)
+                    if (++innerBinaryCount > MAX_BINARIES) throw CorruptedDatabaseException()
                     // Read in a file
                     val flagRaw = dataInputStream.read()
                     if (flagRaw < 0) throw CorruptedDatabaseException()

@@ -65,3 +65,30 @@ Bewusst nicht geändert:
   zurückspringen und Websites würden den Passkey als geklont sperren. WebAuthn sieht 0 für solche Passkeys vor.
 - **crossOrigin:** Bei Browsern stammt clientData vom Browser (Qeyvacy bekommt nur den Hash); `false` steht nur
   bei Anfragen von Apps, wo es zutrifft.
+
+## Audit Runde 4 (27.12.2026) – drei getrennte Prüfungen, auch `database` und `crypto`
+
+Vergleich mit KeePassDX 4.6.2; Krypto- und nativer Code sind unverändert. Behoben:
+
+- **Kritisch:** Sperren während Speichern oder Zusammenführen konnte den Tresor zerstören. Der Speicher wird jetzt erst
+  nach dem laufenden Schreibvorgang geleert, neue Stände werden vor dem Austausch geprüft und auf den Speicher
+  geschrieben (fsync), und eine beschädigte Datei wird aus der letzten Sicherheitskopie wiederhergestellt.
+- Sperren während des Entsperrens gilt jetzt sicher.
+- **Ausfüllen über die Tastatur** ist an die freigegebene Website gebunden; bei Seiten-, Feld-, App-Wechsel oder
+  Sperren wird das Konto verworfen. Eingebettete Webseiten in Apps und unverschlüsselte Seiten (http) gelten als
+  unbestätigt. Name, Passwort und Cursor müssen zur selben Website gehören (fremde Rahmen).
+- Warnung mit Paketname bei noch nicht verknüpften Apps; Overlays über Bestätigungsfenstern sind gesperrt.
+- Mitgeführte Datei: Änderungen von außen werden auch nach einem Schreibfehler nicht überschrieben.
+- Zusammenführen: Anhänge im Verlauf, zwei Papierkörbe und Löschvermerke werden richtig übernommen.
+- Diktat wird bei App-Wechsel oder ausgeblendeter Tastatur verworfen; am Sperrbildschirm keine Zwischenablage,
+  gelernten Wörter oder Kontonamen.
+- Grenzen: höchstens 10 000 Anhänge und 512 MB entpackt.
+- Der Signaturschlüssel ist nur noch in einem eigenen Job ohne Gradle verfügbar, das Zertifikat wird geprüft.
+
+Bekannte Restpunkte:
+
+- Wählt man für eine App von Hand ein Konto (mit Warnung), wird sie mit dem Eintrag verknüpft und darf danach nach
+  Fingerabdruck auch dessen Passkey anfragen.
+- Meldet der Browser eine neue Seite nicht binnen etwa einer halben Sekunde, erkennt die Tastatur den Wechsel nicht.
+- Schwache KDF-Werte einer importierten Datei bleiben erhalten.
+- Wird die App vom System beendet, entfällt das Löschen der Zwischenablage nach 30 Sekunden.

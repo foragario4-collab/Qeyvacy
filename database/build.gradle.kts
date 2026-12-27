@@ -1,5 +1,5 @@
 // Modul "database" aus KeePassDX (https://github.com/Kunzisoft/KeePassDX), GPL v3.
-// Unverändert übernommen, nur die Build-Einstellungen sind an Qeyvacy angepasst.
+// Übernommen (Version 4.6.2), Anpassungen siehe SECURITY.md, nur die Build-Einstellungen sind an Qeyvacy angepasst.
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)

@@ -43,6 +43,9 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
 
     var isRAMSufficient: (memoryWanted: ULong) -> Boolean = { true }
 
+    /** Papierkorb der anderen Datei, wenn er nicht unserer ist */
+    private var foreignBinId: NodeId<UUID>? = null
+
     /**
      * Merge a KDB database in a KDBX database, by default all data are copied from the KDB
      */
@@ -208,7 +211,14 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
             database.isKeyChangeForceOnce = databaseToMerge.isKeyChangeForceOnce
             database.keyLastChanged = databaseToMerge.keyLastChanged
         }
-        if (database.recycleBinChanged.isBefore(databaseToMerge.recycleBinChanged)) {
+        // Qeyvacy: Haben beide einen eigenen Papierkorb, bleibt unserer; der Inhalt des anderen kommt hinein.
+        // Sonst würde einer der beiden zum normalen Ordner und Gelöschtes stünde wieder in der Liste.
+        val ownBin = database.recycleBin
+        val otherBin = databaseToMerge.recycleBin
+        if (ownBin != null && otherBin != null && ownBin.nodeId != otherBin.nodeId) {
+            foreignBinId = otherBin.nodeId
+        } else if (database.recycleBinChanged.isBefore(databaseToMerge.recycleBinChanged)
+            && (ownBin == null || otherBin != null)) {
             database.isRecycleBinEnabled = databaseToMerge.isRecycleBinEnabled
             database.recycleBinUUID = databaseToMerge.recycleBinUUID
             database.recycleBinChanged = databaseToMerge.recycleBinChanged
@@ -298,6 +308,11 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
                     customIcon.updateWith(customIconToMerge)
                 }
             }
+        }
+
+        // Qeyvacy: Löschvermerke übernehmen, sonst holt eine dritte, ältere Kopie Gelöschtes zurück
+        databaseToMerge.deletedObjects.forEach { deleted ->
+            if (database.deletedObjects.none { it.uuid == deleted.uuid }) database.addDeletedObject(deleted)
         }
 
         // Manage deleted objects
@@ -441,6 +456,7 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
     ): GroupKDBX {
         var realParent: GroupKDBX = database.rootGroup!!
         group?.let { parent ->
+            if (parent.nodeId == foreignBinId) return database.recycleBin ?: realParent
             val parentInDatabase = database.getGroupById(parent.nodeId)
             if (parentInDatabase == null) {
                 realParent = GroupKDBX().apply {
@@ -473,8 +489,15 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
             }
 
             // Copy attachments in main pool
+            // Qeyvacy: auch die der Verlaufsversionen, sonst zeigen deren Nummern auf fremde Anhänge
+            val copied = java.util.IdentityHashMap<Any, Attachment>()
+            (listOf(entryToMerge) + entryToMerge.getHistory()).forEach { version ->
             val newAttachments = mutableListOf<Attachment>()
-            entryToMerge.getAttachments(databaseToMerge.attachmentPool).forEach { attachment ->
+            version.getAttachments(databaseToMerge.attachmentPool).forEach { attachment ->
+                copied[attachment.binaryData]?.let { known ->
+                    newAttachments.add(Attachment(attachment.name, known.binaryData))
+                    return@forEach
+                }
                 val binarySize = attachment.binaryData.getSize()
                 val binaryData = database.buildNewBinaryAttachment(
                     isRAMSufficient.invoke(binarySize.toULong()),
@@ -488,11 +511,14 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
                         }
                     }
                 }
-                newAttachments.add(Attachment(attachment.name, binaryData))
+                val newAttachment = Attachment(attachment.name, binaryData)
+                copied[attachment.binaryData] = newAttachment
+                newAttachments.add(newAttachment)
             }
-            entryToMerge.removeAttachments()
+            version.removeAttachments()
             newAttachments.forEach { newAttachment ->
-                entryToMerge.putAttachment(newAttachment, database.attachmentPool)
+                version.putAttachment(newAttachment, database.attachmentPool)
+            }
             }
 
             if (entry == null) {
@@ -559,6 +585,7 @@ class DatabaseKDBXMerger(private var database: DatabaseKDBX) {
      */
     private fun mergeGroup(nodeToMerge: GroupKDBX, databaseToMerge: DatabaseKDBX) {
         val groupId = nodeToMerge.nodeId
+        if (groupId == foreignBinId) return
         val group = database.getGroupById(groupId)
         val deletedObject = database.getDeletedObject(groupId)
 
