@@ -46,3 +46,22 @@ Byte-Fuzzing (über 50 000 veränderte .kdbx-Dateien, KDBX 3.1 und 4) und XML-Fu
 
 Ergebnis danach: keine Abstürze, keine Hänger außer legitim hohen KDF-Werten unter der Obergrenze.
 Passkey-Eingaben (JSON) werden in try/catch verarbeitet; der CBOR-Decoder wird nie mit fremden Daten aufgerufen.
+
+## Audit Runde 3 (27.12.2026) – externer Bericht
+
+- **Passkey an fremde App (Medium) – behoben.** Eine App ohne bestätigte Website bekommt nur dann eine Anmeldung,
+  wenn ihre Signatur schon mit dem Eintrag verknüpft ist (geprüft beim Anbieten und direkt vor dem Signieren).
+  Verknüpfen geht nicht mehr aus der Anfrage heraus, sondern nur bewusst im Eintrag in Qeyvacy.
+  Das Fenster nennt die anfragende App samt Paketname. Beim Anlegen kann eine App einen Passkey nur zu
+  Einträgen hinzufügen, die schon mit ihr verknüpft sind.
+- GitHub-Actions sind per Commit-SHA festgelegt.
+- Abhängigkeiten werden bei Änderungen und wöchentlich gegen OSV geprüft (`abhaengigkeiten.yml`).
+- Sprachmodelle: Inhalt wird vor dem ersten Laden je App-Start per SHA-256 geprüft.
+- Debug-Ausgabe im CBOR-Decoder entfernt.
+
+Bewusst nicht geändert:
+
+- **signCount bleibt 0.** Der Tresor wird als Datei mitgeführt, zusammengeführt und gesichert. Ein Zähler könnte dabei
+  zurückspringen und Websites würden den Passkey als geklont sperren. WebAuthn sieht 0 für solche Passkeys vor.
+- **crossOrigin:** Bei Browsern stammt clientData vom Browser (Qeyvacy bekommt nur den Hash); `false` steht nur
+  bei Anfragen von Apps, wo es zutrifft.

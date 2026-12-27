@@ -22,7 +22,6 @@ import at.qeyvacy.app.QeyvacyApp
 import at.qeyvacy.app.core.EntryItem
 import at.qeyvacy.app.core.Prefs
 import at.qeyvacy.app.core.Vault
-import at.qeyvacy.app.passkey.data.ClientDataBuildResponse
 import at.qeyvacy.app.passkey.data.PublicKeyCredentialCreationParameters
 import at.qeyvacy.app.passkey.data.PublicKeyCredentialUsageParameters
 import at.qeyvacy.app.ui.sheet.CredentialSheet
@@ -78,18 +77,24 @@ class PasskeyActivity : FragmentActivity() {
             }
             val allowed = params.publicKeyCredentialRequestOptions.allowCredentials.map { Base64Helper.b64Encode(it.id) }
             val caller = params.appOrigin.androidOrigins.firstOrNull()
+            val callerLabel = caller?.let { PasskeyAppRequest.appLabel(this@PasskeyActivity, it.packageName) }
 
             fun forRp(): List<EntryItem> = Vault.entries.value.filter { item ->
                 item.hasPasskey && item.passkeyRp == rpId &&
                         (allowed.isEmpty() || Vault.entryInfo(item.id)?.passkey?.credentialId in allowed)
             }
 
-            fun linked(item: EntryItem): Boolean {
-                if (params.appOrigin.verified) return true
-                val c = caller ?: return false
-                return item.appIds.any { (pkg, fp) ->
-                    pkg == c.packageName && !fp.isNullOrBlank() && AndroidOrigin(pkg, fp).hasMatchingFingerprintWith(c)
-                }
+            // Nichts Erlaubtes gefunden: ablehnen. Verknüpfen geht nur bewusst im Eintrag, nicht aus der Anfrage heraus.
+            fun refuse() {
+                val fp = caller?.fingerprint
+                if (caller != null && callerLabel != null && !fp.isNullOrBlank() && !params.appOrigin.verified && forRp().isNotEmpty()) {
+                    PasskeyAppRequest.remember(PasskeyAppRequest(rpId, caller.packageName, fp, callerLabel))
+                    cancel("„$callerLabel“ ist nicht verknüpft. Zum Erlauben den Eintrag in Qeyvacy öffnen.")
+                } else cancel("Kein Passkey für $rpId gespeichert.")
+            }
+            if (Vault.isUnlocked && forRp().none { isLinked(it, params.appOrigin) }) {
+                refuse()
+                return@launch
             }
 
             setContent {
@@ -99,22 +104,35 @@ class PasskeyActivity : FragmentActivity() {
                     requester = null,
                     title = "Mit Passkey bei $rpId anmelden?",
                     subtitleFor = { "Passkey" },
-                    untrustedHint = null,
+                    untrustedHint = if (params.appOrigin.verified) null
+                        else "Anfrage von der App „$callerLabel“ (${caller?.packageName})",
+                    onNone = { refuse() },
                     candidates = {
-                        forRp().filter { linked(it) }
+                        forRp().filter { isLinked(it, params.appOrigin) }
                             .sortedBy { if (it.id.toString() == preselected) 0 else 1 }
                     },
-                    allowOtherAccounts = !params.appOrigin.verified,
-                    otherFilter = { item -> item.hasPasskey && item.passkeyRp == rpId },
-                    onChosen = { item, manual -> finishGet(params, item, manual) },
+                    allowOtherAccounts = false,
+                    onChosen = { item, _ -> finishGet(params, item) },
                     onClose = { cancel(null) }
                 )
             }
         }
     }
 
-    private suspend fun finishGet(params: PublicKeyCredentialUsageParameters, item: EntryItem, manual: Boolean) {
+    /** Vom System bestätigte Website, oder eine App, deren Signatur fest mit dem Eintrag verknüpft ist. */
+    private fun isLinked(item: EntryItem, origin: AppOrigin): Boolean {
+        if (origin.verified) return true
+        val c = origin.androidOrigins.firstOrNull() ?: return false
+        return item.appIds.any { (pkg, fp) ->
+            pkg == c.packageName && !fp.isNullOrBlank() && AndroidOrigin(pkg, fp).hasMatchingFingerprintWith(c)
+        }
+    }
+
+    private suspend fun finishGet(params: PublicKeyCredentialUsageParameters, item: EntryItem) {
         try {
+            // Direkt vor dem Signieren nochmal prüfen, mit frischem Stand aus dem Tresor
+            val current = Vault.entries.value.find { it.id == item.id } ?: throw IllegalStateException("Eintrag nicht gefunden")
+            if (!isLinked(current, params.appOrigin)) throw SecurityException("Die App ist nicht mit diesem Passkey verknüpft")
             val info = Vault.entryInfo(item.id) ?: throw IllegalStateException("Eintrag nicht gefunden")
             val passkey = info.passkey ?: throw IllegalStateException("Kein Passkey im Eintrag")
             if (passkey.relyingParty != params.publicKeyCredentialRequestOptions.rpId) {
@@ -122,20 +140,10 @@ class PasskeyActivity : FragmentActivity() {
             }
             val clientData = if (params.appOrigin.verified) {
                 params.clientDataResponse
-            } else if (manual) {
-                // Von Hand bestätigt: App-Signatur fest mit dem Eintrag verknüpfen
-                Vault.entryInfo(item.id, raw = true)?.let { raw ->
-                    raw.appOrigin = params.appOrigin
-                    Vault.saveEntry(raw, isNew = false)
-                }
-                val origin = params.appOrigin.androidOrigins.first().toOriginValue()
-                ClientDataBuildResponse(
-                    type = ClientDataBuildResponse.Type.GET,
-                    challenge = params.publicKeyCredentialRequestOptions.challenge,
-                    origin = origin
-                )
             } else {
-                PasskeyHelper.getVerifiedGETClientDataResponse(params, info.appOrigin ?: AppOrigin(verified = true))
+                PasskeyHelper.getVerifiedGETClientDataResponse(
+                    params, info.appOrigin ?: throw SecurityException("Die App ist nicht mit diesem Passkey verknüpft")
+                )
             }
             val credential = PasskeyHelper.buildPasskeyPublicKeyCredential(
                 requestOptions = params.publicKeyCredentialRequestOptions,
@@ -206,10 +214,14 @@ class PasskeyActivity : FragmentActivity() {
                     targetName = rp,
                     requester = null,
                     title = "Passkey für $rp speichern?",
+                    untrustedHint = appOrigin?.takeIf { !it.verified }?.androidOrigins?.firstOrNull()?.packageName?.let { pkg ->
+                        "Anfrage von der App „${PasskeyAppRequest.appLabel(this@PasskeyActivity, pkg)}“ ($pkg), nicht von der Website"
+                    },
                     subtitleFor = { if (it.id == newId) "Neuer Eintrag mit Passkey" else "Zu diesem Eintrag hinzufügen" },
                     candidates = { listOf(newItem) },
                     allowOtherAccounts = true,
-                    otherFilter = { !it.hasPasskey },
+                    // Fremde App: nur zu Einträgen, die schon mit ihr verknüpft sind – sonst bekäme sie auch deren Passwort
+                    otherFilter = { !it.hasPasskey && (appOrigin == null || isLinked(it, appOrigin)) },
                     onChosen = { item, _ -> finishCreate(item, newId, passkey, appOrigin, params) },
                     onClose = { cancel(null) }
                 )

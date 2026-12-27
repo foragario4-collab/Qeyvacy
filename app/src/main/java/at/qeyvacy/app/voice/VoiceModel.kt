@@ -39,7 +39,44 @@ class VoiceSpec(
     fun isInstalled(context: Context): Boolean =
         File(dir(context), ".ok").exists() && parts.all { file(context, it.name).length() == it.size }
 
+    /**
+     * Prüft den Inhalt per SHA-256, einmal je App-Start vor dem ersten Laden (Audit 27.12.2026).
+     * Beschädigte Teile werden gelöscht und beim nächsten Einrichten neu geladen.
+     */
+    fun verify(context: Context): Boolean {
+        if (verified) return true
+        var ok = true
+        for (p in parts) {
+            val f = file(context, p.name)
+            val md = MessageDigest.getInstance("SHA-256")
+            val match = try {
+                f.inputStream().use { input ->
+                    val buf = ByteArray(1024 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        md.update(buf, 0, n)
+                    }
+                }
+                md.digest().joinToString("") { "%02x".format(it) } == p.sha256
+            } catch (_: Exception) {
+                false
+            }
+            if (!match) {
+                f.delete()
+                ok = false
+            }
+        }
+        if (!ok) File(dir(context), ".ok").delete()
+        verified = ok
+        return ok
+    }
+
+    @Volatile
+    private var verified = false
+
     fun delete(context: Context) {
+        verified = false
         SpeechEngine.release()
         dir(context).deleteRecursively()
     }

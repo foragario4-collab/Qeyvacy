@@ -59,7 +59,11 @@ import at.qeyvacy.app.ui.Mono
 import at.qeyvacy.app.ui.PillButton
 import at.qeyvacy.app.ui.RowDivider
 import at.qeyvacy.app.ui.glassClick
+import at.qeyvacy.app.core.Matching
+import at.qeyvacy.app.core.Requester
+import at.qeyvacy.app.passkey.PasskeyAppRequest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Composable
@@ -81,6 +85,8 @@ fun EntryScreen(
     var showPassword by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val otp = remember(item) { Vault.otpElement(id) }
+    var allowApp by remember { mutableStateOf<PasskeyAppRequest?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(otp) {
         if (otp != null) {
@@ -97,6 +103,39 @@ fun EntryScreen(
     fun copy(text: String, what: String) {
         SecureClipboard.copy(context, text, what)
         Prefs.markRecent(context, id.toString())
+    }
+
+    allowApp?.let { req ->
+        GlassDialog(
+            title = "„${req.label}“ erlauben?",
+            text = "Diese App (${req.packageName}) darf sich dann mit deinem Konto bei ${req.rpId} anmelden und hier ausfüllen. " +
+                "Erlaube das nur, wenn es die echte App von ${req.rpId} ist und du dich dort gerade selbst anmelden wolltest.",
+            confirm = "Erlauben",
+            dismiss = "Abbrechen",
+            destructive = true,
+            onConfirm = {
+                allowApp = null
+                scope.launch {
+                    val done = try {
+                        val requester = Requester.build(context, req.packageName, null, null)
+                        // Seit der Anfrage ausgetauschte App nicht verknüpfen
+                        if (requester.fingerprint == req.fingerprint) {
+                            Matching.link(id, requester)
+                            PasskeyAppRequest.clear()
+                            true
+                        } else false
+                    } catch (_: Exception) {
+                        false
+                    }
+                    android.widget.Toast.makeText(
+                        context,
+                        if (done) "Erlaubt – melde dich in der App nochmal an" else "Verknüpfen fehlgeschlagen",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            },
+            onDismiss = { allowApp = null }
+        )
     }
 
     GlassBackground(blobs = {
@@ -224,6 +263,25 @@ fun EntryScreen(
                         }
                     }
                     RowDivider()
+                    // Vor Kurzem abgelehnte App: hier – und nur hier – kann sie bewusst erlaubt werden
+                    PasskeyAppRequest.forRp(item.passkeyRp)?.let { req ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(64.dp)
+                                .glassClick("App erlauben") { allowApp = req }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                GText("„${req.label}“ wurde abgelehnt", size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                                GText(req.packageName, size = 13.sp, color = Glass.Tertiary, maxLines = 1)
+                            }
+                            GText("Erlauben", size = 15.sp, weight = FontWeight.SemiBold, color = Glass.Blue, maxLines = 1)
+                        }
+                        RowDivider()
+                    }
                 }
                 if (password.isNotEmpty()) {
                     val good = strength.score >= 3 && !item.reused

@@ -37,7 +37,7 @@ object SpeechEngine {
         recognizer?.release()
         recognizer = null
         loadedKey = null
-        if (!spec.isInstalled(context)) return false
+        if (!spec.isInstalled(context) || !spec.verify(context)) return false
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         fun f(name: String) = spec.file(context, name).absolutePath
         val model = if (spec === VoiceModel.PARAKEET || spec === VoiceModel.PRIMELINE) {

@@ -1,0 +1,31 @@
+name: Abhängigkeiten prüfen
+
+# Vergleicht alle eingebauten Bibliotheken mit der OSV-Datenbank bekannter Sicherheitslücken.
+on:
+  push:
+    branches: [ main ]
+    paths: [ '**/*.gradle.kts', 'gradle/**', 'tools/osv_check.py', '.github/workflows/abhaengigkeiten.yml' ]
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  osv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Abhängigkeiten auflösen
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > deps.txt
+          cat deps.txt | head -400
+      - name: Gegen OSV prüfen
+        run: python3 tools/osv_check.py deps.txt

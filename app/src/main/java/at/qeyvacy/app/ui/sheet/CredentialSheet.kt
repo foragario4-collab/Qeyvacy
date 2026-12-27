@@ -108,6 +108,8 @@ fun CredentialSheet(
     onHintAction: () -> Unit = {},
     allowOtherAccounts: Boolean = true,
     otherFilter: (EntryItem) -> Boolean = { it.hasPassword },
+    /** Nach dem Entsperren passt nichts und andere Konten sind nicht erlaubt */
+    onNone: (() -> Unit)? = null,
     /** Schnell wie am iPhone: nur der Fingerabdruck-Dialog des Systems, Blatt nur wenn gewählt werden muss. */
     express: Boolean = false,
     /** Neues Konto anlegen (Titel, Benutzername, Passwort) – null blendet „Neues Konto“ aus. */
@@ -172,7 +174,8 @@ fun CredentialSheet(
     }
 
     fun openPick() {
-        if (onCreate != null && list.isEmpty() && startWithNew()) openNew() else phase = Phase.PICK
+        if (onNone != null && !allowOtherAccounts && list.isEmpty()) onNone()
+        else if (onCreate != null && list.isEmpty() && startWithNew()) openNew() else phase = Phase.PICK
     }
 
     suspend fun afterAuthorized() {
