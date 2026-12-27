@@ -81,16 +81,21 @@ object VaultMirror {
             val uri = Uri.parse(target)
             val result = try {
                 val data = source.readBytes()
+                // Nie eine leere oder beschädigte Datei weiterverteilen
+                if (data.size <= 256 || data[0] != 0x03.toByte() || data[1] != 0xD9.toByte()) throw java.io.IOException("Tresor unvollständig")
                 val newHash = hash(data.inputStream())
-                val current = context.contentResolver.openInputStream(uri)?.let { hash(it) }
+                val currentBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val current = currentBytes?.let { hash(it.inputStream()) }
                 val last = Prefs.mirrorHash(context)
                 when {
                     current == newHash -> {
                         Prefs.setMirrorHash(context, newHash, writing = false)
                         State.OK
                     }
-                    // Unterbrochenes eigenes Schreiben darf wiederholt werden, fremde Änderungen nicht überschreiben
-                    !force && current != last && current != EMPTY_HASH && !Prefs.mirrorWriting(context) -> State.CHANGED
+                    // Fremde Änderungen nie überschreiben. Ein eigenes, abgebrochenes Schreiben erkennt man daran,
+                    // dass die Datei nur den Anfang eines unserer Stände enthält.
+                    !force && current != last && current != EMPTY_HASH &&
+                            !(Prefs.mirrorWriting(context) && currentBytes != null && isOwnFragment(currentBytes, data, source)) -> State.CHANGED
                     else -> {
                         val out = try {
                             Prefs.setMirrorHash(context, last, writing = true)
@@ -113,6 +118,14 @@ object VaultMirror {
             if (Prefs.mirrorUri(context) == target) _state.value = result
             result
         }
+    }
+
+    private fun isOwnFragment(current: ByteArray, data: ByteArray, source: File): Boolean {
+        fun prefixOf(full: ByteArray) =
+            current.size < full.size && current.contentEquals(full.copyOf(current.size))
+        if (prefixOf(data)) return true
+        val backup = File(source.path + ".bak")
+        return backup.exists() && prefixOf(backup.readBytes())
     }
 
     fun hash(input: InputStream): String = input.use { inp ->

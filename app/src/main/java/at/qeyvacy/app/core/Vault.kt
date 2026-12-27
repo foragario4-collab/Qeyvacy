@@ -32,6 +32,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -128,6 +131,20 @@ object Vault {
     fun fileName(): String =
         if (isInternal()) "Tresor.kdbx" else Prefs.fileName(appContext) ?: "Tresor.kdbx"
 
+    private fun backupFile(): File = File(vaultDir(), "tresor.kdbx.bak")
+
+    private fun looksComplete(file: File): Boolean = try {
+        file.length() > 256L && looksLikeKeePass(file)
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Ist der Tresor beschädigt oder leer, wird die letzte gute Sicherheitskopie zurückgeholt. */
+    private fun restoreIfBroken() {
+        val file = internalFile()
+        if (!looksComplete(file) && looksComplete(backupFile())) backupFile().copyTo(file, overwrite = true)
+    }
+
     private fun openInput(t: String): InputStream =
         if (t == INTERNAL) FileInputStream(internalFile())
         else appContext.contentResolver.openInputStream(Uri.parse(t))
@@ -138,6 +155,8 @@ object Vault {
         val cache = File(appContext.cacheDir, "save.tmp")
         if (t == INTERNAL) {
             val tmp = File(vaultDir(), "tresor.kdbx.tmp")
+            // Ohne geladenen Inhalt würde eine leere Datei entstehen
+            if (db.rootGroup == null) throw VaultException("Der Tresor ist gesperrt.")
             db.saveData(
                 cacheFile = cache,
                 databaseOutputStream = { FileOutputStream(tmp) },
@@ -160,7 +179,18 @@ object Vault {
 
     private fun replaceInternal(newFile: File) {
         val file = internalFile()
-        if (file.exists()) file.copyTo(File(vaultDir(), "tresor.kdbx.bak"), overwrite = true)
+        // Neuen Stand erst prüfen und fest auf den Speicher schreiben, dann austauschen
+        if (!looksComplete(newFile)) {
+            newFile.delete()
+            throw VaultException("Speichern fehlgeschlagen. Der bisherige Tresor bleibt unverändert.")
+        }
+        java.io.RandomAccessFile(newFile, "rw").use { it.fd.sync() }
+        // Eine gute Sicherheitskopie nie durch eine kaputte Datei ersetzen
+        if (looksComplete(file)) {
+            val bakTmp = File(vaultDir(), "tresor.kdbx.bak.tmp")
+            file.copyTo(bakTmp, overwrite = true)
+            bakTmp.renameTo(backupFile())
+        }
         if (!newFile.renameTo(file)) {
             newFile.copyTo(file, overwrite = true)
             newFile.delete()
@@ -274,6 +304,8 @@ object Vault {
             val db = database ?: throw VaultException("Der Tresor ist gesperrt.")
             if (!isInternal() || target != INTERNAL) throw VaultException("Bitte den Tresor zuerst in die App übernehmen.")
             val file = uri ?: Prefs.mirrorUri(appContext)?.let { Uri.parse(it) } ?: throw VaultException("Keine Datei gewählt.")
+            if (password != null) UnlockGuard.blockedMessage(appContext)?.let { throw VaultException(it) }
+            val generation = lockCount.get()
             val tmp = File(vaultDir(), "merge.tmp")
             val credential = password?.let { MasterCredential(it) }
             try {
@@ -290,10 +322,13 @@ object Vault {
                         FileInputStream(tmp).use { stream ->
                             db.mergeData(stream, credential, noHardwareKey, limits(), null)
                         }
+                        // Zwischendurch gesperrt: nichts halb Fertiges speichern
+                        if (lockCount.get() != generation) throw VaultException("Der Tresor wurde gesperrt.")
                         saveTo(db, INTERNAL, null)
                     } catch (e: Exception) {
                         val wrong = e is InvalidCredentialsDatabaseException || e is HeaderHmacMismatchException
                         // Beim falschen Passwort wurde noch nichts verändert; sonst halben Stand verwerfen
+                        if (wrong && password != null) UnlockGuard.recordFailure(appContext)
                         if (wrong) throw if (password == null) OtherPasswordException() else VaultException("Falsches Master-Passwort.")
                         lock()
                         throw VaultException("Zusammenführen fehlgeschlagen. Es wurde nichts geändert, bitte neu entsperren.", e)
@@ -380,6 +415,7 @@ object Vault {
 
     /** Legt einen neuen, leeren Tresor im privaten App-Speicher an (starke Argon2id-Werte). */
     suspend fun create(password: CharArray) = withContext(Dispatchers.IO) {
+        val generation = lockCount.get()
         mutex.withLock {
             if (password.isEmpty()) throw VaultException("Bitte ein Master-Passwort eingeben.")
             closeInternal()
@@ -401,8 +437,7 @@ object Vault {
                 target = INTERNAL
                 Prefs.setFile(appContext, INTERNAL, "Tresor.kdbx")
                 touch()
-                refreshInternal()
-                _state.value = VaultState.Unlocked
+                publishUnlocked(generation, db)
             } catch (e: Exception) {
                 db.clearAndClose(binaryDir())
                 throw mapError(e)
@@ -410,6 +445,21 @@ object Vault {
                 credential.clear()
             }
         }
+    }
+
+    /** Meldet „offen“ – außer es wurde inzwischen gesperrt (z. B. Bildschirm aus während des Entsperrens). */
+    private fun publishUnlocked(generation: Int, db: DatabaseInfo): Boolean {
+        lockPending = false
+        if (lockCount.get() == generation) {
+            refreshInternal()
+            _state.value = VaultState.Unlocked
+            if (lockCount.get() == generation) return true
+        }
+        lockPending = true
+        _entries.value = emptyList()
+        _state.value = VaultState.Locked
+        wipe(db)
+        return false
     }
 
     /** Hohe Argon2id-Werte: 256 MiB Speicher, alle Kerne, Durchläufe für ca. 1,5 s. */
@@ -433,11 +483,13 @@ object Vault {
      * Leeres Feld: zuerst ohne Passwort (wie KeePassXC „kein Passwort“), dann mit leerem Passwort.
      */
     suspend fun open(password: CharArray) = withContext(Dispatchers.IO) {
+        val generation = lockCount.get()
         mutex.withLock {
             val t = Prefs.fileUri(appContext)
                 ?: throw VaultException("Keine Tresor-Datei gewählt.")
             UnlockGuard.blockedMessage(appContext)?.let { throw VaultException(it) }
             closeInternal()
+            if (t == INTERNAL) restoreIfBroken()
             val attempts: List<CharArray?> = if (password.isEmpty()) listOf(null, CharArray(0)) else listOf(password)
             var lastError: Exception? = null
             for ((index, attempt) in attempts.withIndex()) {
@@ -468,9 +520,8 @@ object Vault {
                         }
                     }
                     touch()
-                    refreshInternal()
                     UnlockGuard.reset(appContext)
-                    _state.value = VaultState.Unlocked
+                    if (!publishUnlocked(generation, db)) return@withLock
                     if (target == INTERNAL) VaultMirror.syncSoon(appContext, internalFile())
                     return@withLock
                 } catch (e: Exception) {
@@ -491,19 +542,55 @@ object Vault {
 
     /** Sperrt sofort: Daten aus dem Speicher löschen. */
     fun lock() {
+        // Ein gerade laufendes Entsperren darf danach nicht mehr „offen“ melden
+        lockCount.incrementAndGet()
         val db = database
-        database = null
-        target = null
+        lockPending = true
         _entries.value = emptyList()
-        try {
-            db?.clearAndClose(binaryDir())
-        } catch (_: Exception) {
+        // Nie mitten im Speichern oder Zusammenführen löschen: sonst würde ein leerer Tresor geschrieben (Audit 4).
+        // Nach außen ist sofort gesperrt; der Speicher wird geleert, sobald der Schreibvorgang fertig ist.
+        if (mutex.tryLock()) {
+            try {
+                wipe(db)
+            } finally {
+                mutex.unlock()
+            }
+        } else {
+            scope.launch { mutex.withLock { wipe(db) } }
         }
+        onLock?.invoke()
         if (_state.value == VaultState.Unlocked) {
             _state.value = VaultState.Locked
             SecureClipboard.clearNow(appContext)
         }
     }
+
+    /** Nur mit gehaltenem [mutex] aufrufen. */
+    private fun wipe(db: DatabaseInfo?) {
+        if (db == null) return
+        if (database === db) {
+            database = null
+            target = null
+        }
+        try {
+            db.clearAndClose(binaryDir())
+        } catch (_: Exception) {
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lockCount = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Gesperrt, aber ein Schreibvorgang läuft noch: Einträge gibt es ab sofort nicht mehr heraus. */
+    @Volatile
+    private var lockPending = false
+
+    /** Zusätzliches Aufräumen beim Sperren (z. B. gemerktes Passwort der Oberfläche). */
+    @Volatile
+    var onLock: (() -> Unit)? = null
+
+    /** Der geöffnete Tresor für Lesezugriffe; null, sobald gesperrt wurde. */
+    private fun openDatabase(): DatabaseInfo? = if (lockPending) null else database
 
     /** Prüft das Master-Passwort gegen den geöffneten Tresor (ohne neu zu entschlüsseln). */
     fun verifyPassword(password: CharArray): Boolean {
@@ -516,7 +603,7 @@ object Vault {
     }
 
     private fun verifyCredential(password: CharArray?): Boolean {
-        val db = database ?: return false
+        val db = openDatabase() ?: return false
         val credential = MasterCredential(password)
         return try {
             val key = credential.toMasterKey(
@@ -565,7 +652,7 @@ object Vault {
     // ------------------------------------------------------------------
 
     fun entryInfo(id: UUID, raw: Boolean = false): EntryInfo? {
-        val db = database ?: return null
+        val db = openDatabase() ?: return null
         return try {
             db.getEntryInfoById(NodeIdUUID(id), raw)
         } catch (_: Exception) {
@@ -580,11 +667,11 @@ object Vault {
         return OtpElement(model)
     }
 
-    fun groupName(): String = database?.rootGroup?.title ?: ROOT_NAME
+    fun groupName(): String = openDatabase()?.rootGroup?.title ?: ROOT_NAME
 
     /** Alle Gruppen (ohne Papierkorb), Untergruppen mit Pfad. */
     fun groups(): List<GroupRef> {
-        val db = database ?: return emptyList()
+        val db = openDatabase() ?: return emptyList()
         val root = db.rootGroup ?: return emptyList()
         val list = mutableListOf<GroupRef>()
         val templatesId = db.templatesGroup?.nodeIdKDBX?.id
@@ -602,7 +689,7 @@ object Vault {
 
     /** Gruppe, in der ein Eintrag liegt. */
     fun groupOf(entryId: UUID): GroupRef? {
-        val db = database ?: return null
+        val db = openDatabase() ?: return null
         val parent = db.getEntryById(NodeIdUUID(entryId))?.parent ?: return null
         val id = parent.nodeIdKDBX.id
         return groups().find { it.id == id } ?: GroupRef(id, parent.title)
@@ -611,7 +698,7 @@ object Vault {
     /** Speichert einen neuen oder geänderten Eintrag und schreibt die Datei. */
     suspend fun saveEntry(info: EntryInfo, isNew: Boolean, groupId: UUID? = null): UUID = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val db = database ?: throw VaultException("Der Tresor ist gesperrt.")
+            val db = openDatabase() ?: throw VaultException("Der Tresor ist gesperrt.")
             val targetGroup = groupId?.let { db.getGroupById(NodeIdUUID(it)) }
             val resultId: UUID
             if (isNew) {
@@ -659,7 +746,7 @@ object Vault {
     /** Löscht einen Eintrag (in den Papierkorb, wie bei KeePass üblich). */
     suspend fun deleteEntry(id: UUID) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val db = database ?: throw VaultException("Der Tresor ist gesperrt.")
+            val db = openDatabase() ?: throw VaultException("Der Tresor ist gesperrt.")
             val entry = db.getEntryById(NodeIdUUID(id)) ?: return@withLock
             if (db.canRecycle(entry)) {
                 db.recycle(entry, RECYCLE_BIN_NAME)
@@ -687,7 +774,7 @@ object Vault {
     }
 
     private fun refreshInternal() {
-        val db = database ?: run {
+        val db = openDatabase() ?: run {
             _entries.value = emptyList()
             return
         }

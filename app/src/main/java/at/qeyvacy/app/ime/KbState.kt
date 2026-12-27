@@ -17,6 +17,8 @@ enum class FieldKind { TEXT, PASSWORD, EMAIL, URI, NUMBER, PHONE }
 /** Ausgewähltes Konto für die Passwort-Leiste (nur im Speicher, verfällt nach kurzer Zeit). */
 class PickedCredential(
     val packageName: String,
+    /** Website, für die freigegeben wurde – nur dort darf eingesetzt werden; null = unbekannt */
+    val domain: String?,
     val title: String,
     val username: String,
     val password: CharArray,

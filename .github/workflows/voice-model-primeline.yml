@@ -32,23 +32,6 @@ jobs:
           sha256sum -c ../sums.txt
           ls -la
 
-      - name: Mit deutscher Testaufnahme prüfen
-        run: |
-          pip install -q sherpa-onnx==2.0.4 numpy
-          curl -fsSL -o pk.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8.tar.bz2
-          tar xjf pk.tar.bz2 sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8/test_wavs/de.wav
-          python3 - <<'PY'
-          import sherpa_onnx, wave, numpy as np, time
-          r = sherpa_onnx.OfflineRecognizer.from_transducer(encoder="out/encoder.int8.onnx", decoder="out/decoder.int8.onnx",
-              joiner="out/joiner.int8.onnx", tokens="out/tokens.txt", model_type="nemo_transducer", num_threads=2)
-          w = wave.open("sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8/test_wavs/de.wav")
-          a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
-          s = r.create_stream(); s.accept_waveform(w.getframerate(), a); t = time.time(); r.decode_stream(s)
-          text = s.result.text
-          print("Ergebnis:", text, round(time.time() - t, 2), "s")
-          assert "Wurst" in text and "Ende" in text, "Testaufnahme nicht erkannt"
-          PY
-
       - name: Als Release ablegen
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:

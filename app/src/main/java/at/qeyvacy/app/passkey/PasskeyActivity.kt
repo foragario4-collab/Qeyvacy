@@ -43,6 +43,8 @@ class PasskeyActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        // Andere Apps dürfen nichts über dieses Fenster legen (Schutz vor gefälschten Texten)
+        window.setHideOverlayWindows(true)
         SheetHost.applyWindowBlur(this)
         QeyvacyApp.checkAutoLock(this)
 
@@ -127,6 +129,13 @@ class PasskeyActivity : FragmentActivity() {
             pkg == c.packageName && !fp.isNullOrBlank() && AndroidOrigin(pkg, fp).hasMatchingFingerprintWith(c)
         }
     }
+
+    /** Passkey einer Website nur zu Einträgen derselben Website (oder ganz ohne Website) hinzufügen. */
+    private fun sameSite(item: EntryItem, rpId: String): Boolean =
+        item.webHosts.isEmpty() || item.webHosts.any { h ->
+            val host = h.lowercase().removePrefix("www.")
+            host == rpId || host.endsWith(".$rpId") || rpId.endsWith(".$host")
+        }
 
     private suspend fun finishGet(params: PublicKeyCredentialUsageParameters, item: EntryItem) {
         try {
@@ -221,7 +230,7 @@ class PasskeyActivity : FragmentActivity() {
                     candidates = { listOf(newItem) },
                     allowOtherAccounts = true,
                     // Fremde App: nur zu Einträgen, die schon mit ihr verknüpft sind – sonst bekäme sie auch deren Passwort
-                    otherFilter = { !it.hasPasskey && (appOrigin == null || isLinked(it, appOrigin)) },
+                    otherFilter = { !it.hasPasskey && (appOrigin == null || (if (appOrigin.verified) sameSite(it, rp) else isLinked(it, appOrigin))) },
                     onChosen = { item, _ -> finishCreate(item, newId, passkey, appOrigin, params) },
                     onClose = { cancel(null) }
                 )

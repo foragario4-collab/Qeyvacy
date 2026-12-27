@@ -25,6 +25,17 @@ data class Requester(
 
     val isWeb: Boolean get() = !webDomain.isNullOrBlank()
 
+    /** Seite ohne Verschlüsselung: jeder im selben Netz könnte sie gefälscht haben. */
+    val insecure: Boolean get() = webScheme.equals("http", ignoreCase = true)
+
+    /** Warnung für die Kontoauswahl, null = alles bestätigt. */
+    fun warning(context: Context, linked: Boolean): String? = when {
+        isWeb && !trustedBrowser -> "$webDomain wird in „${at.qeyvacy.app.passkey.PasskeyAppRequest.appLabel(context, packageName)}“ ($packageName) angezeigt und ist nicht bestätigt. Nur bewusst wählen."
+        isWeb && insecure -> "$webDomain ist nicht verschlüsselt (http). Dein Passwort könnte mitgelesen werden."
+        !isWeb && !linked -> "„${at.qeyvacy.app.passkey.PasskeyAppRequest.appLabel(context, packageName)}“ ($packageName) ist noch nicht verknüpft. Wähle nur, wenn das die echte App ist."
+        else -> null
+    }
+
     companion object {
         fun build(context: Context, packageName: String, webDomain: String?, webScheme: String?): Requester {
             val domain = Origins.hostOf(webDomain)
@@ -46,7 +57,11 @@ object Matching {
         val entries = Vault.entries.value
         if (requester.isWeb) {
             val domain = requester.verifiedDomain ?: return emptyList()
-            return entries.filter { item -> item.webHosts.any { Origins.sameHost(it, domain) } }
+            // Unverschlüsselte Seite: nur Einträge, die ausdrücklich mit http:// gespeichert sind (z. B. Router)
+            return entries.filter { item ->
+                item.webHosts.any { Origins.sameHost(it, domain) } &&
+                        (!requester.insecure || item.url.startsWith("http://", ignoreCase = true))
+            }
         }
         val callerFp = requester.fingerprint ?: return emptyList()
         val caller = AndroidOrigin(requester.packageName, callerFp)
@@ -103,7 +118,7 @@ object Matching {
         if (requester.isWeb) {
             val domain = requester.verifiedDomain ?: return
             if (info.url.isBlank()) {
-                info.url = "https://$domain"
+                info.url = (if (requester.insecure) "http://" else "https://") + domain
             } else {
                 info.setWebDomain(domain, requester.webScheme ?: "https", true)
             }

@@ -62,8 +62,8 @@ fun SetupScreen(@Suppress("UNUSED_PARAMETER") activity: FragmentActivity) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var creating by rememberSaveable { mutableStateOf(false) }
-    var pw1 by rememberSaveable { mutableStateOf("") }
-    var pw2 by rememberSaveable { mutableStateOf("") }
+    var pw1 by remember { mutableStateOf("") }
+    var pw2 by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 

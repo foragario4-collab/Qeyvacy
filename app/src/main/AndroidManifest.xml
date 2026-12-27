@@ -12,6 +12,10 @@
 
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Eigene Updates ohne Nachfrage installieren (nur für Qeyvacy selbst) -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Fremde Overlays über Bestätigungsfenstern ausblenden -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <!-- Nur nötig, um beim Browser abzufragen, ob er Autofill an Qeyvacy weitergibt -->
     <uses-permission android:name="android.permission.READ_USER_DICTIONARY" />
     <!-- Spracheingabe der Tastatur: Audio bleibt im Arbeitsspeicher und wird lokal erkannt -->

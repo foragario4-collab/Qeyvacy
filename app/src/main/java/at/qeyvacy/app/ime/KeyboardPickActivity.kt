@@ -4,6 +4,8 @@
  */
 package at.qeyvacy.app.ime
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
@@ -38,6 +40,8 @@ class KeyboardPickActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        // Andere Apps dürfen nichts über dieses Fenster legen (Schutz vor gefälschten Texten)
+        window.setHideOverlayWindows(true)
         QeyvacyApp.checkAutoLock(this)
 
         val pkg = intent.getStringExtra(EXTRA_PACKAGE)
@@ -47,7 +51,8 @@ class KeyboardPickActivity : FragmentActivity() {
         }
         browser = Origins.isBrowser(this, pkg)
         // Im Browser: die Website, die der Browser dem Autofill gerade gemeldet hat
-        val page = if (browser) PageMemory.pageFor(pkg) else null
+        // (oder die Webseite, die eine App in sich anzeigt – die ist dann nie bestätigt)
+        val page = PageMemory.pageFor(pkg)
         requester = Requester.build(this, pkg, page?.domain, page?.scheme)
         val site = requester.webDomain
         val label = appLabel(pkg)
@@ -55,6 +60,9 @@ class KeyboardPickActivity : FragmentActivity() {
         val autofillOff = browser && site == null && BrowserAutofill.isOn(this, pkg) == false
 
         setContent {
+            // Nach dem Entsperren neu bewerten, ob die App schon verknüpft ist
+            val vaultState by Vault.state.collectAsStateWithLifecycle()
+            val unlocked = vaultState == at.qeyvacy.app.core.VaultState.Unlocked
             CredentialSheet(
                 activity = this,
                 targetName = name,
@@ -62,7 +70,8 @@ class KeyboardPickActivity : FragmentActivity() {
                 subtitleFor = { item -> item.username.ifBlank { "Passwort" } },
                 // Im Browser kennt die Tastatur die Website nicht → bewusst selbst wählen
                 untrustedHint = when {
-                    !browser || site != null -> null
+                    site != null -> requester.warning(this, true)
+                    !browser -> if (unlocked) requester.warning(this, Matching.candidates(requester).isNotEmpty()) else null
                     autofillOff -> "$label gibt die Website noch nicht an Qeyvacy weiter. Wähle dort „Autofill mit einem anderen Dienst“."
                     else -> "Die Tastatur sieht die Website nicht – bitte das richtige Konto bewusst wählen."
                 },
@@ -75,14 +84,14 @@ class KeyboardPickActivity : FragmentActivity() {
                 onChosen = { item, linked -> chosen(item, linked) },
                 onClose = { finish() },
                 express = true,
-                onCreate = { n -> Matching.createFor(requester, n, linkApp = !browser) },
-                askWebsite = browser,
-                newAccountTitle = if (browser) site?.let { PageMemory.siteTitle(it) }.orEmpty() else null,
+                onCreate = { n -> Matching.createFor(requester, n, linkApp = !browser && site == null) },
+                askWebsite = browser || site != null,
+                newAccountTitle = if (browser || site != null) site?.let { PageMemory.siteTitle(it) }.orEmpty() else null,
                 suggestedWebsite = site.orEmpty(),
                 suggestion = { PageMemory.suggestion(pkg) },
                 site = site,
                 // Im Browser direkt ausfüllen nur, wenn die Website für dieses Feld bestätigt ist – sonst antippen lassen
-                alwaysPick = browser && !(requester.verifiedDomain != null && intent.getBooleanExtra(EXTRA_CONFIRMED, false)),
+                alwaysPick = (browser || site != null) && !(requester.verifiedDomain != null && intent.getBooleanExtra(EXTRA_CONFIRMED, false)),
                 // Unbekannte Website ohne ähnliches Konto → gleich das ausgefüllte Formular
                 startWithNew = {
                     site != null && Vault.entries.value.none { it.title.contains(PageMemory.siteTitle(site), ignoreCase = true) }
@@ -97,7 +106,7 @@ class KeyboardPickActivity : FragmentActivity() {
             finish()
             return
         }
-        if (manuallyChosen && (!browser || requester.verifiedDomain != null)) {
+        if (manuallyChosen && ((!browser && !requester.isWeb) || requester.verifiedDomain != null)) {
             try {
                 Matching.link(item.id, requester)
             } catch (_: Exception) {
@@ -108,6 +117,7 @@ class KeyboardPickActivity : FragmentActivity() {
         KeyboardBridge.service?.setCredential(
             PickedCredential(
                 packageName = requester.packageName,
+                domain = requester.webDomain,
                 title = item.title,
                 username = info.username,
                 password = info.password.copyOf(),

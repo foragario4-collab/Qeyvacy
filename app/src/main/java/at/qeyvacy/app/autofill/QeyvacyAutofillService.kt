@@ -22,6 +22,7 @@ import android.graphics.drawable.Icon
 import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import at.qeyvacy.app.core.Matching
+import at.qeyvacy.app.core.Origins
 import at.qeyvacy.app.core.Requester
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveRequest
@@ -55,10 +56,23 @@ class QeyvacyAutofillService : AutofillService() {
                 return
             }
 
+            // Rahmen fremder Websites: Name, Passwort und Cursor müssen zur selben Website gehören
+            val fields = PageMemory.fieldDomains(structure)
+            val passwordSite = passwordId?.let { fields.byId[it] }
+            val usernameSite = usernameId?.let { fields.byId[it] }
+            val hosts = listOfNotNull(passwordSite?.first, usernameSite?.first, fields.focused).map { Origins.hostOf(it) }.distinct()
+            if (hosts.size > 1) {
+                callback.onSuccess(null)
+                return
+            }
+            val site = passwordSite ?: usernameSite
+            val webDomain = site?.first ?: parsed.webDomain
+            val webScheme = if (site != null) site.second else parsed.webScheme
+
             val intent = Intent(this, AutofillActivity::class.java).apply {
                 putExtra(AutofillActivity.EXTRA_PACKAGE, callerPackage)
-                putExtra(AutofillActivity.EXTRA_WEB_DOMAIN, parsed.webDomain)
-                putExtra(AutofillActivity.EXTRA_WEB_SCHEME, parsed.webScheme)
+                putExtra(AutofillActivity.EXTRA_WEB_DOMAIN, webDomain)
+                putExtra(AutofillActivity.EXTRA_WEB_SCHEME, webScheme)
                 usernameId?.let { putExtra(AutofillActivity.EXTRA_USERNAME_ID, it) }
                 passwordId?.let { putExtra(AutofillActivity.EXTRA_PASSWORD_ID, it) }
             }
@@ -71,12 +85,12 @@ class QeyvacyAutofillService : AutofillService() {
 
             // Offen und genau ein passendes Konto: gleich mit Namen anzeigen (wie am iPhone)
             val single = if (Vault.isUnlocked) try {
-                Matching.candidates(Requester.build(this, callerPackage, parsed.webDomain, parsed.webScheme)).singleOrNull()
+                Matching.candidates(Requester.build(this, callerPackage, webDomain, webScheme)).singleOrNull()
             } catch (_: Exception) {
                 null
             } else null
             // Gesperrt: Name der App bzw. Website zeigen (kommt von der App, nicht aus dem Tresor)
-            val target = parsed.webDomain ?: appName(callerPackage)
+            val target = webDomain ?: appName(callerPackage)
             val label = when {
                 single != null -> listOf(single.title, single.username).filter { it.isNotBlank() }.joinToString(" – ")
                 else -> "$target – Passwort"
@@ -88,7 +102,7 @@ class QeyvacyAutofillService : AutofillService() {
                 .setMenuPresentation(views)
                 .setDialogPresentation(views)
             // Qeyvacy-Tastatur (oder andere Tastatur mit Leiste): Vorschlag direkt in der Tastatur
-            inlinePresentation(request, callerPackage, parsed.webDomain, parsed.webScheme)?.let {
+            inlinePresentation(request, callerPackage, webDomain, webScheme)?.let {
                 presentationsBuilder.setInlinePresentation(it)
             }
             val presentations = presentationsBuilder.build()

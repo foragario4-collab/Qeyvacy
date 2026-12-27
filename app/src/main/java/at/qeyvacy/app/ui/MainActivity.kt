@@ -25,6 +25,8 @@ class MainActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        // Andere Apps dürfen nichts über dieses Fenster legen (Schutz vor gefälschten Texten)
+        window.setHideOverlayWindows(true)
         setRecentsScreenshotEnabled(false)
         setContent {
             QeyvacyRoot(this)

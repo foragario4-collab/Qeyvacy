@@ -36,7 +36,8 @@ class PasskeyAppRequest(val rpId: String, val packageName: String, val fingerpri
         fun appLabel(context: Context, packageName: String): String = try {
             val pm = context.packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-                .replace(Regex("\\s+"), " ").trim().take(30).ifEmpty { packageName }
+                // Unsichtbare und die Schreibrichtung ändernde Zeichen, Klammern und Anführungszeichen entfernen
+                .replace(Regex("[\\p{C}\\p{Z}\\s]+"), " ").replace(Regex("[()„“”\"«»\\[\\]]"), "").trim().take(30).ifEmpty { packageName }
         } catch (_: Exception) {
             packageName
         }

@@ -10,6 +10,7 @@ package at.qeyvacy.app.autofill
 
 import android.app.assist.AssistStructure
 import android.os.SystemClock
+import android.view.autofill.AutofillId
 import at.qeyvacy.app.core.Origins
 
 object PageMemory {
@@ -63,6 +64,25 @@ object PageMemory {
     @Synchronized
     fun pageFor(packageName: String): Page? =
         page?.takeIf { it.packageName == packageName && fresh(it.time) }
+
+    /** Domain je Eingabefeld (vom nächsten umgebenden Rahmen), dazu die des Felds mit dem Cursor. */
+    class FieldDomains(val byId: Map<AutofillId, Pair<String, String?>>, val focused: String?)
+
+    fun fieldDomains(structure: AssistStructure): FieldDomains {
+        val map = HashMap<AutofillId, Pair<String, String?>>()
+        var focused: String? = null
+        fun walk(node: AssistStructure.ViewNode, parent: Pair<String, String?>?) {
+            val own = node.webDomain?.takeIf { it.isNotBlank() }?.let { it to node.webScheme }
+            val current = own ?: parent
+            if (current != null) {
+                node.autofillId?.let { map[it] = current }
+                if (node.isFocused) focused = current.first
+            }
+            for (i in 0 until node.childCount) walk(node.getChildAt(i), current)
+        }
+        for (i in 0 until structure.windowNodeCount) walk(structure.getWindowNodeAt(i).rootViewNode, null)
+        return FieldDomains(map, focused)
+    }
 
     /** Hat der Browser die Website in den letzten 30 Sekunden gemeldet? */
     @Synchronized

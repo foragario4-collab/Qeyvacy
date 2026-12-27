@@ -38,6 +38,7 @@ class QeyvacyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Vault.init(this)
+        Vault.onLock = { at.qeyvacy.app.ui.screens.PendingBio.clear() }
         ContextCompat.registerReceiver(
             this,
             screenOffReceiver,

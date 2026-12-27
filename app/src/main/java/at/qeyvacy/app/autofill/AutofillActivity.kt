@@ -6,6 +6,8 @@
  */
 package at.qeyvacy.app.autofill
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -44,6 +46,8 @@ class AutofillActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        // Andere Apps dürfen nichts über dieses Fenster legen (Schutz vor gefälschten Texten)
+        window.setHideOverlayWindows(true)
         QeyvacyApp.checkAutoLock(this)
 
         val pkg = intent.getStringExtra(EXTRA_PACKAGE)
@@ -63,13 +67,15 @@ class AutofillActivity : FragmentActivity() {
         val targetName = requester.webDomain ?: appLabel(pkg)
 
         setContent {
+            // Nach dem Entsperren neu bewerten, ob die App schon verknüpft ist
+            val vaultState by Vault.state.collectAsStateWithLifecycle()
+            val unlocked = vaultState == at.qeyvacy.app.core.VaultState.Unlocked
             CredentialSheet(
                 activity = this,
                 targetName = targetName,
                 requester = requester,
                 subtitleFor = { item -> if (item.hasPasskey) "Passwort · Passkey" else "Passwort" },
-                untrustedHint = if (requester.isWeb && !requester.trustedBrowser)
-                    "Unbekannter Browser – Website nicht bestätigt. Nur bewusst wählen." else null,
+                untrustedHint = if (requester.isWeb || unlocked) requester.warning(this, Matching.candidates(requester).isNotEmpty()) else null,
                 candidates = { Matching.candidates(requester) },
                 onChosen = { item, linked -> fill(item, linked) },
                 onCreate = { n -> Matching.createFor(requester, n) },

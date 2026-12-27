@@ -86,7 +86,17 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         UserWords.load(this)
         // Browser meldet die Website oft erst, wenn die Tastatur schon offen ist
         at.qeyvacy.app.autofill.PageMemory.onChanged = {
-            mainExecutor.execute { currentInputEditorInfo?.let { updateAccountLabel(it) } }
+            mainExecutor.execute {
+                // Andere Website als freigegeben → Zugangsdaten sofort verwerfen
+                state.credential?.let { if (!siteMatches(it)) clearCredential() }
+                currentInputEditorInfo?.let { updateAccountLabel(it) }
+            }
+        }
+        // Tresor gesperrt → auch die Leiste vergisst das gewählte Konto
+        scope.launch {
+            at.qeyvacy.app.core.Vault.state.collect {
+                if (it != at.qeyvacy.app.core.VaultState.Unlocked) clearCredential()
+            }
         }
         ClipStore.load(this)
         try {
@@ -163,6 +173,16 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         configureFor(attribute)
     }
 
+    /** Tastatur ausgeblendet: Mikrofon aus, Gesprochenes verwerfen. */
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        cancelVoice()
+    }
+
+    /** Sperrbildschirm: keine Zwischenablage, gelernten Wörter oder Kontonamen zeigen. */
+    private fun deviceLocked(): Boolean =
+        getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         updateMetrics()
@@ -182,7 +202,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onFinishInput() {
         super.onFinishInput()
-        recorder?.stop()
+        cancelVoice()
         resetWord()
         state.inline = emptyList()
         UserWords.save()
@@ -276,7 +296,9 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         val textLike = state.kind == FieldKind.TEXT
         suggestionsOn = textLike && Prefs.kbBool(this, "suggest") && !(noSuggest && variation == InputType.TYPE_TEXT_VARIATION_FILTER)
         autoCorrectOn = textLike && !noSuggest && Prefs.kbBool(this, "autocorrect")
-        learn = textLike && !privateField && Prefs.kbBool(this, "learn")
+        val locked = deviceLocked()
+        if (locked) suggestionsOn = false
+        learn = textLike && !privateField && !noSuggest && !locked && Prefs.kbBool(this, "learn")
         state.swipeEnabled = textLike && Prefs.kbBool(this, "swipe")
         multiLine = (type and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
         actionId = info.imeOptions and EditorInfo.IME_MASK_ACTION
@@ -838,13 +860,16 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         val rec = at.qeyvacy.app.voice.VoiceRecorder { lvl -> mainExecutor.execute { state.voiceLevel = lvl } }
         recorder = rec
         state.voice = 2
+        voiceCancelled = false
+        val voicePackage = currentInputEditorInfo?.packageName
         voiceJob = scope.launch {
             // Modell lädt parallel zur Aufnahme – man kann sofort sprechen
             val loading = async(Dispatchers.Default) { at.qeyvacy.app.voice.SpeechEngine.load(this@QeyvacyKeyboardService) }
             val samples = withContext(Dispatchers.IO) { rec.record() }
             recorder = null
             state.voiceLevel = 0f
-            if (samples == null) {
+            if (samples == null || voiceCancelled) {
+                samples?.fill(0f)
                 state.voice = 0
                 loading.await()
                 scheduleVoiceRelease()
@@ -861,12 +886,21 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             }
             state.voice = 0
             when {
+                // Inzwischen anderes Feld, andere App oder Passwortfeld: Text verwerfen
+                voiceCancelled || currentInputEditorInfo?.packageName != voicePackage || state.kind == FieldKind.PASSWORD -> Unit
                 text == null -> voiceMessage("Sprachmodell konnte nicht geladen werden")
                 text.isBlank() -> voiceMessage("Nichts verstanden – nochmal versuchen")
                 else -> insertSpoken(text)
             }
             scheduleVoiceRelease()
         }
+    }
+
+    private var voiceCancelled = false
+
+    private fun cancelVoice() {
+        voiceCancelled = true
+        recorder?.stop()
     }
 
     private fun insertSpoken(text: String) {
@@ -905,6 +939,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** Gerade Kopiertes 60 Sek. lang in der Mitte der Leiste anbieten (wie am iPhone). */
     private fun showFreshClip() {
+        if (deviceLocked()) return
         val c = ClipStore.recent().firstOrNull() ?: return
         state.freshClip = c
         freshClipJob?.cancel()
@@ -921,6 +956,12 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun refreshClips() {
+        if (deviceLocked()) {
+            hideFreshClip()
+            state.clipsRecent = emptyList()
+            state.clipsPinned = emptyList()
+            return
+        }
         syncSystemClip()
         state.clipsRecent = ClipStore.recent()
         state.clipsPinned = ClipStore.pinned()
@@ -957,7 +998,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     /** Kontoauswahl öffnen (Fingerabdruck in einem kleinen Glas-Fenster). */
     override fun openAccountPicker() {
         val pkg = currentInputEditorInfo?.packageName ?: return
-        if (pkg == packageName) return
+        if (pkg == packageName || deviceLocked()) return
         commitComposing(autocorrect = false, trailing = "")
         captureTyped()
         KeyboardBridge.service = this
@@ -1021,7 +1062,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     /** „N26 – Passwort“ bzw. „N26 – name@mail.at“ statt nur „Konto wählen“. */
     private fun updateAccountLabel(info: EditorInfo) {
         val pkg = info.packageName
-        if (pkg.isNullOrBlank() || pkg == packageName) {
+        if (pkg.isNullOrBlank() || pkg == packageName || deviceLocked()) {
             state.accountLabel = "Konto wählen"
             return
         }
@@ -1063,11 +1104,40 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
      * Nach der Kontowahl füllt die Tastatur selbst aus: im Namensfeld den Namen, dann weiter
      * zum Passwortfeld und dort das Passwort – ohne Zwischenablage.
      */
+    /** Gehört das aktuelle Feld noch zur App und Website, für die der Fingerabdruck gegeben wurde? */
+    private fun siteMatches(c: PickedCredential): Boolean {
+        val domain = c.domain ?: return true
+        val page = at.qeyvacy.app.autofill.PageMemory.pageFor(c.packageName) ?: return false
+        return page.domain != null && at.qeyvacy.app.core.Origins.sameHost(page.domain, domain)
+    }
+
+    /** Vor jedem Einsetzen von Hand: läuft ab, andere App oder andere Website → verwerfen statt einsetzen. */
+    private fun usableCredential(): PickedCredential? {
+        val c = state.credential ?: return null
+        if (System.currentTimeMillis() > c.until || !siteMatches(c)) {
+            clearCredential()
+            return null
+        }
+        return c.takeIf { currentInputEditorInfo?.packageName == it.packageName }
+    }
+
     private fun maybeAutoFill(info: EditorInfo) {
         val c = state.credential ?: return
         if (autoFill == 0 || System.currentTimeMillis() > autoFillUntil || info.packageName != c.packageName) return
+        val field = fieldNo
         scope.launch {
             delay(150)
+            // Neue Seite: der Browser meldet sie beim ersten Feld. Kurz darauf warten, außer dieses Feld ist schon bestätigt.
+            if (c.domain != null) {
+                var waited = 0
+                while (!state.loginField && waited < 450) {
+                    delay(50)
+                    waited += 50
+                }
+            }
+            // Inzwischen anderes Feld, andere App, andere Website oder verworfen → nichts einsetzen
+            if (field != fieldNo || state.credential !== c || autoFill == 0) return@launch
+            if (currentInputEditorInfo?.packageName != c.packageName || !siteMatches(c)) return@launch
             val ic = currentInputConnection ?: return@launch
             val empty = ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getTextAfterCursor(1, 0).isNullOrEmpty()
             if (state.kind == FieldKind.PASSWORD) {
@@ -1095,22 +1165,19 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun insertUsername() {
-        val c = state.credential ?: return
-        if (System.currentTimeMillis() > c.until) return clearCredential()
+        val c = usableCredential() ?: return
         commitComposing(false, "")
         currentInputConnection?.commitText(c.username, 1)
     }
 
     override fun insertPassword() {
-        val c = state.credential ?: return
-        if (System.currentTimeMillis() > c.until) return clearCredential()
+        val c = usableCredential() ?: return
         commitComposing(false, "")
         currentInputConnection?.commitText(String(c.password), 1)
     }
 
     override fun insertOtp() {
-        val c = state.credential ?: return
-        if (System.currentTimeMillis() > c.until) return clearCredential()
+        val c = usableCredential() ?: return
         val otp = at.qeyvacy.app.core.Vault.otpElement(c.entryId) ?: return
         commitComposing(false, "")
         currentInputConnection?.commitText(String(otp.token), 1)
