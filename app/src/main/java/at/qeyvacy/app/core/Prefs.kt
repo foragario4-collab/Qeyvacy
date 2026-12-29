@@ -93,6 +93,10 @@ object Prefs {
     fun setLastUpdateCheck(context: Context, time: Long) = sp(context).edit { putLong("last_update_check", time) }
 
     // ---- Tastatur ----
+    fun emojiRecent(context: Context): String = sp(context).getString("emoji_recent", null) ?: ""
+    fun setEmojiRecent(context: Context, value: String) = sp(context).edit { putString("emoji_recent", value) }
+    fun emojiTones(context: Context): String = sp(context).getString("emoji_tones", null) ?: ""
+    fun setEmojiTones(context: Context, value: String) = sp(context).edit { putString("emoji_tones", value) }
     fun kbBool(context: Context, key: String, default: Boolean = true): Boolean =
         sp(context).getBoolean("kb_$key", default)
     fun setKbBool(context: Context, key: String, value: Boolean) =

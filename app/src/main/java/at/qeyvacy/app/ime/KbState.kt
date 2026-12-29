@@ -50,6 +50,9 @@ class KbState {
     var loginField by mutableStateOf(false)
     var swipeEnabled by mutableStateOf(true)
     var numberRow by mutableStateOf(false)
+    /** Emoji: sichtbare Kategorie (0 = zuletzt benutzt, 1…8) und Sprungziel nach Antippen (-1 = keins) */
+    var emojiCat by mutableIntStateOf(1)
+    var emojiJump by mutableIntStateOf(-1)
     var clipsRecent by mutableStateOf<List<Clip>>(emptyList())
     var clipsPinned by mutableStateOf<List<Clip>>(emptyList())
     /** Gerade kopiert: steht kurz in der Mitte der Leiste zum direkten Einfügen */

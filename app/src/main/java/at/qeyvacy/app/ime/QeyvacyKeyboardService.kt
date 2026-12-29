@@ -362,6 +362,13 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         s.isNotEmpty() && s.all { it.isLetter() || it == '\'' || it == '’' } ||
             (s == "-" && composing.isNotEmpty())
 
+    override fun emoji(e: String) {
+        type(e)
+        // In privaten Feldern (z. B. Inkognito) nichts merken
+        val private = ((currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        if (!private && !deviceLocked()) EmojiData.addRecent(this, e)
+    }
+
     /** Ein Zeichen (oder Emoji) von der Tastatur. */
     override fun type(s: String) {
         val ic = currentInputConnection ?: return

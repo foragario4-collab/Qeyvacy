@@ -28,6 +28,8 @@ interface KbActions {
     fun togglePin(c: Clip)
     fun deleteClip(c: Clip)
     fun moveClip(c: Clip, delta: Int)
+    /** Emoji einsetzen und unter „Zuletzt benutzt“ merken */
+    fun emoji(e: String) = type(e)
     /** Mikrofon: Spracheingabe starten bzw. beenden */
     fun mic() {}
 }

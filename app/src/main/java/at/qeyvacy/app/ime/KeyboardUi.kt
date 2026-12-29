@@ -8,6 +8,11 @@
  */
 package at.qeyvacy.app.ime
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -126,13 +131,6 @@ private val GoogleSans = androidx.compose.ui.text.font.FontFamily(
 )
 private val BAR_TEXT: TextStyle get() = TextStyle(fontSize = ts(17f), color = Color.White, fontFamily = GoogleSans)
 
-private val EMOJIS = listOf(
-    "😀", "😂", "😍", "🥰", "😘", "😊", "😉", "😎",
-    "🤔", "😅", "😭", "😡", "👍", "👎", "👏", "🙏",
-    "❤️", "🔥", "✨", "🎉", "💯", "🙂", "😇", "⭐",
-    "👋", "💪", "🙌", "🤝", "😴", "🤫", "🔒", "🌙",
-)
-
 /** Lange drücken: Sonderzeichen wie am iPhone (mit dem Finger seitlich auswählen). */
 private val ALTS: Map<Char, List<String>> = mapOf(
     'a' to listOf("ä", "à", "á", "â", "æ", "ã", "å"),
@@ -195,6 +193,13 @@ private object KbIcons {
     val pinned = filled("pinned", "M9 3.5h6l-1 5.2l3 3V13H7v-1.3l3 -3z M11.2 13h1.6v7.2h-1.6z")
     val trash = stroke("trash", "M5 7h14 M10 7V5h4v2 M7 7l1 12h8l1 -12", 1.8f)
     val mic = stroke("mic", "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1 -6 0V6a3 3 0 0 1 3 -3z M5.5 11a6.5 6.5 0 0 0 13 0 M12 17.5V21", 1.9f)
+    val leaf = stroke("leaf", "M5 19C4 10 10 4 20 4c0 10 -6 16 -15 15z M5 19l8 -8", 1.8f)
+    val cup = stroke("cup", "M5 9h11v5.5a4.5 4.5 0 0 1 -4.5 4.5h-2A4.5 4.5 0 0 1 5 14.5z M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16 M8.5 4v2 M12.5 4v2", 1.8f)
+    val car = stroke("car", "M4 16.5v-4.5l1.9 -5a1.5 1.5 0 0 1 1.4 -1h9.4a1.5 1.5 0 0 1 1.4 1l1.9 5v4.5z M4 12h16 M6.5 16.5v2.5 M17.5 16.5v2.5 M7.5 14.2h.01 M16.5 14.2h.01", 1.8f)
+    val ball = stroke("ball", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18z M12 3v18 M3 12h18 M5.6 5.6c3.5 3.5 3.5 9.3 0 12.8 M18.4 5.6c-3.5 3.5 -3.5 9.3 0 12.8", 1.6f)
+    val bulb = stroke("bulb", "M9.5 17h5 M10.5 20.5h3 M9.5 17c0 -2.4 -3.5 -3.4 -3.5 -7.5a6 6 0 0 1 12 0c0 4.1 -3.5 5.1 -3.5 7.5", 1.8f)
+    val heart = stroke("heart", "M12 20C6 15.5 3 12.3 3 8.9A4.7 4.7 0 0 1 12 7a4.7 4.7 0 0 1 9 1.9C21 12.3 18 15.5 12 20z", 1.8f)
+    val flag = stroke("flag", "M6 21V4.5 M6 5c4 -2.5 8 2.5 12 0v8.5c-4 2.5 -8 -2.5 -12 0", 1.8f)
     val timer = stroke("timer", "M12 6a7 7 0 1 0 0 14a7 7 0 1 0 0 -14z M12 9v4l2 2 M10 3h4")
 }
 
@@ -287,6 +292,7 @@ private fun TopBar(s: KbState, svc: KbActions) {
     // 0 = Konto gewählt, 1 = Konto-Vorschlag vom Autofill, 2 = Wortvorschläge, 3 = leer
     val barMode = when {
         s.mode == 4 -> 4
+        s.mode == 3 && s.voice == 0 && !(s.showCredential && cred != null) -> 7
         s.voice != 0 || s.voiceMsg != null -> 6
         s.showCredential && cred != null -> 0
         s.freshClip != null -> 5
@@ -307,6 +313,7 @@ private fun TopBar(s: KbState, svc: KbActions) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 when (m) {
                     4 -> ClipTabs(s)
+                    7 -> EmojiTabs(s)
                     6 -> VoiceBar(s) { svc.mic() }
                     5 -> s.freshClip?.let { c ->
                         // Gerade kopiert → ein Tippen fügt es ein (bleibt trotzdem in der Zwischenablage)
@@ -587,13 +594,7 @@ private fun LetterPad(s: KbState, svc: KbActions) {
         }
         4 -> ClipboardPanel(s, svc)
         else -> {
-            EMOJIS.chunked(8).take(3).forEach { row ->
-                KeyRow { row.forEach { e -> EmojiKey(e, Modifier.weight(1f)) { svc.type(e) } } }
-            }
-            KeyRow {
-                EMOJIS.drop(24).forEach { e -> EmojiKey(e, Modifier.weight(1f)) { svc.type(e) } }
-                DeleteKey(Modifier.weight(1.4f)) { svc.backspace() }
-            }
+            EmojiPanel(s, svc)
         }
     }
     }
@@ -623,16 +624,18 @@ private fun LetterPad(s: KbState, svc: KbActions) {
             }
         } else extras.forEach { e -> CharKey(e[0], false, Modifier.weight(1f), s, null) { svc.type(it) } }
         // Mikrofon für die Spracheingabe – nie in Passwortfeldern
-        val showMic = s.micKey && s.kind != FieldKind.PASSWORD
+        val showMic = s.micKey && s.kind != FieldKind.PASSWORD && s.mode != 3
         if (showMic) {
             PressKey(Modifier.weight(1.1f), kind = if (s.voice == 2) 2 else 1, onTap = { svc.mic() }) {
                 Icon(KbIcons.mic, "Spracheingabe", tint = Color.White, modifier = Modifier.size(21.dp))
             }
         }
-        val spaceW = (if (extras.isEmpty()) 4.2f else 5.3f - extras.size) - (if (showMic) 1.1f else 0f)
+        val spaceW = (if (extras.isEmpty()) 4.2f else 5.3f - extras.size) - (if (showMic || s.mode == 3) 1.1f else 0f)
         SpaceKey(Modifier.weight(spaceW), s, svc) {
             if (!s.trackpad) Text(languageName(s.lang), style = FN_TEXT.copy(fontWeight = FontWeight.Normal, color = Color.White.copy(alpha = 0.75f)), maxLines = 1)
         }
+        // Bei den Emojis sitzt die Löschtaste unten, neben der Leertaste
+        if (s.mode == 3) DeleteKey(Modifier.weight(1.1f)) { svc.backspace() }
         PressKey(Modifier.weight(2.2f), kind = if (s.actionBlue) 2 else 1, sound = AudioManager.FX_KEYPRESS_RETURN, onTap = { svc.action() }) {
             Text(s.actionLabel, style = FN_TEXT.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -1198,10 +1201,192 @@ private fun CharKey(c: Char, upper: Boolean, modifier: Modifier, s: KbState, geo
     }
 }
 
+// ───────────────────────── Emoji ─────────────────────────
+
+private const val EMOJI_COLUMNS = 8
+
+/** Kategorien – sitzen oben in der Leiste zwischen den beiden Knöpfen. */
 @Composable
-private fun EmojiKey(e: String, modifier: Modifier, onClick: () -> Unit) {
-    PressKey(modifier, kind = 3, onTap = onClick) {
-        Text(e, style = TextStyle(fontSize = ts(26f)), maxLines = 1)
+private fun EmojiTabs(s: KbState) {
+    val icons = listOf(
+        KbIcons.timer, KbIcons.emoji, KbIcons.leaf, KbIcons.cup, KbIcons.car,
+        KbIcons.ball, KbIcons.bulb, KbIcons.heart, KbIcons.flag
+    )
+    Row(Modifier.padding(horizontal = 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        icons.forEachIndexed { i, icon ->
+            val sel = s.emojiCat == i
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                val shape = RoundedCornerShape(50)
+                PressArea(
+                    Modifier
+                        .size(30.dp)
+                        .clip(shape)
+                        .background(if (sel) Color.White.copy(alpha = 0.22f) else Color.Transparent, shape),
+                    { s.emojiCat = i; s.emojiJump = i }
+                ) {
+                    Icon(
+                        icon, if (i == 0) "Zuletzt benutzt" else EmojiData.TITLES[i - 1],
+                        tint = if (sel) Color.White else Color.White.copy(alpha = 0.6f), modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Alle Emojis, senkrecht scrollbar. Lange drücken öffnet die Hauttöne. */
+@Composable
+private fun EmojiPanel(s: KbState, svc: KbActions) {
+    val rows = 3 + (if (s.numberRow) 1 else 0)
+    val h = (KEY_H + ROW_GAP) * rows
+    val context = LocalView.current.context
+    var all by remember { mutableStateOf(EmojiData.loaded) }
+    // Beim Öffnen einmal lesen: die Reihenfolge springt nicht unter dem Finger weg
+    val recent = remember { EmojiData.recent(context) }
+    var tones by remember { mutableStateOf(EmojiData.tones(context)) }
+    var picker by remember { mutableStateOf<Emoji?>(null) }
+    LaunchedEffect(Unit) {
+        if (all == null) all = withContext(Dispatchers.Default) { EmojiData.load(context) }
+    }
+    Box(Modifier.fillMaxWidth().height(h)) {
+        val list = all
+        if (list != null) {
+            // Position jeder Überschrift in der Liste
+            val starts = remember(list) {
+                val out = IntArray(list.size + 1)
+                var n = 1 + recent.size.coerceAtLeast(1)
+                list.forEachIndexed { i, c ->
+                    out[i + 1] = n
+                    n += 1 + c.size
+                }
+                out
+            }
+            val grid = rememberLazyGridState(if (recent.isEmpty()) starts[1] else 0)
+            LaunchedEffect(grid) {
+                snapshotFlow { grid.firstVisibleItemIndex }.collect { first ->
+                    if (s.emojiJump < 0) s.emojiCat = starts.indexOfLast { it <= first }.coerceAtLeast(0)
+                }
+            }
+            LaunchedEffect(s.emojiJump) {
+                val target = s.emojiJump
+                if (target in starts.indices) {
+                    picker = null
+                    grid.scrollToItem(starts[target])
+                    s.emojiCat = target
+                    s.emojiJump = -1
+                }
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(EMOJI_COLUMNS),
+                state = grid,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp)
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) { EmojiHeader("Zuletzt benutzt") }
+                if (recent.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.fillMaxWidth().height(EMOJI_H), contentAlignment = Alignment.Center) {
+                        Text("Noch keine benutzt", style = TextStyle(fontSize = ts(14f), fontFamily = GoogleSans, color = Color.White.copy(alpha = 0.55f)), maxLines = 1)
+                    }
+                }
+                items(recent.size) { i -> EmojiCell(recent[i], null) { svc.emoji(recent[i]) } }
+                list.forEachIndexed { c, emojis ->
+                    item(span = { GridItemSpan(maxLineSpan) }) { EmojiHeader(EmojiData.TITLES[c]) }
+                    items(emojis.size) { i ->
+                        val e = emojis[i]
+                        val shown = e.tones.getOrNull((tones[e.base] ?: 0) - 1) ?: e.base
+                        EmojiCell(shown, if (e.tones.isEmpty()) null else ({ picker = e })) { svc.emoji(shown) }
+                    }
+                }
+            }
+        }
+        picker?.let { e ->
+            // Daneben tippen schließt die Auswahl
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).pointerInput(e) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        if (waitForUpOrCancellation() != null) picker = null
+                    }
+                },
+                contentAlignment = Alignment.Center
+            ) {
+                val shape = RoundedCornerShape(18.dp)
+                Row(
+                    Modifier
+                        .padding(horizontal = 10.dp)
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(Color(0xFF3A3D47), shape)
+                        .padding(4.dp)
+                ) {
+                    (listOf(e.base) + e.tones).forEachIndexed { tone, v ->
+                        Box(Modifier.weight(1f)) {
+                            EmojiCell(v, null) {
+                                EmojiData.setTone(context, e.base, tone)
+                                tones = EmojiData.tones(context)
+                                picker = null
+                                svc.emoji(v)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val EMOJI_H: Dp get() = (KEY_H + ROW_GAP) * 0.86f
+
+@Composable
+private fun EmojiHeader(title: String) {
+    Box(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+        Text(title, style = TextStyle(fontSize = ts(12.5f), fontFamily = GoogleSans, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.55f)), maxLines = 1)
+    }
+}
+
+@Composable
+private fun EmojiCell(e: String, onLong: (() -> Unit)?, onClick: () -> Unit) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    var pressed by remember { mutableStateOf(false) }
+    val tap by rememberUpdatedState(onClick)
+    val long by rememberUpdatedState(onLong)
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(EMOJI_H)
+            .padding(2.dp)
+            .clip(shape)
+            .background(if (pressed) Color.White.copy(alpha = 0.18f) else Color.Transparent, shape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    var longFired = false
+                    val job = scope.launch {
+                        delay(400)
+                        long?.let {
+                            longFired = true
+                            pressed = false
+                            try {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            } catch (_: Exception) {
+                            }
+                            it()
+                        }
+                    }
+                    val up = waitForUpOrCancellation()
+                    job.cancel()
+                    pressed = false
+                    if (up != null && !longFired) {
+                        keyFeedback(view)
+                        tap()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(e, style = TextStyle(fontSize = ts(27f)), maxLines = 1, softWrap = false)
     }
 }
 
