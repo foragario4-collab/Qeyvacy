@@ -11,3 +11,6 @@ Spracheingabe der Qeyvacy-Tastatur
   Wird ebenfalls nur bei Bedarf einmal geladen.
 - Sprachmodell Deutsch: primeline/parakeet-primeline (CC BY 4.0), Feinabstimmung von NVIDIA
   Parakeet TDT 0.6B v3 (CC BY 4.0); sherpa-onnx-Export aus heast13/kyrr-models. Nur bei Bedarf geladen.
+- TinyASR (Telegram / dkaraush, https://github.com/dkaraush/tinyasr) – Apache License 2.0, siehe
+  native/tinyasr/LICENSE. Quellcode unverändert unter native/tinyasr, wird beim Bauen der App übersetzt.
+  Modell fr-de und Silero VAD (MIT-Lizenz) werden nur bei Bedarf einmal geladen.

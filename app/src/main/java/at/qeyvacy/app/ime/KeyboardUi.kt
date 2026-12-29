@@ -651,6 +651,7 @@ private fun VoiceBar(s: KbState, onTap: () -> Unit) {
     val label = when {
         msg != null && s.voice == 0 -> msg
         s.voice == 1 -> "Wird vorbereitet …"
+        s.voiceLive.isNotEmpty() && s.voice != 0 -> s.voiceLive
         s.voice == 3 -> "Wird erkannt …"
         s.voiceLangName.isNotEmpty() -> "Ich höre zu · ${s.voiceLangName}"
         else -> "Ich höre zu …"
@@ -691,12 +692,13 @@ private fun VoiceBar(s: KbState, onTap: () -> Unit) {
                 }
                 Spacer(Modifier.width(10.dp))
             }
-            Text(
-                label,
-                style = TextStyle(fontSize = ts(15f), fontWeight = FontWeight.Medium, color = Color.White, fontFamily = GoogleSans),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            val style = TextStyle(fontSize = ts(15f), fontWeight = FontWeight.Medium, color = Color.White, fontFamily = GoogleSans)
+            if (s.voiceLive.isNotEmpty() && s.voice != 0) {
+                // Live-Text: das Ende bleibt sichtbar, der Anfang läuft nach links hinaus
+                Box(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState(), enabled = false, reverseScrolling = true)) {
+                    Text(label, style = style, maxLines = 1)
+                }
+            } else Text(label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

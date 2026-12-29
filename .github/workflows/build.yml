@@ -41,6 +41,26 @@ jobs:
           unzip -o -j sherpa.aar 'jni/arm64-v8a/*.so' -d app/src/main/jniLibs/arm64-v8a
           ls -la app/src/main/jniLibs/arm64-v8a
 
+      # Wird aus dem Quellcode unter native/ übersetzt, keine fremde Fertig-Datei
+      - name: TinyASR (kleine Spracherkennung) übersetzen
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --target aarch64-linux-android
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          TC="$SDK/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          (cd native/tinyasr && cargo +1.97.0 rustc --locked --offline --release --features c-api --lib --crate-type staticlib --target aarch64-linux-android)
+          SO=app/src/main/jniLibs/arm64-v8a/libtinyasr_jni.so
+          "$TC/aarch64-linux-android34-clang" -O2 -Wall -Wextra -Werror -shared -fPIC -fstack-protector-strong \
+            -I native/tinyasr/include native/jni/tinyasr_jni.c \
+            native/tinyasr/target/aarch64-linux-android/release/libtinyasr.a \
+            -Wl,--no-undefined -Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,-z,relro,-z,now -Wl,-z,max-page-size=16384 \
+            -lm -ldl -llog -o "$SO"
+          "$TC/llvm-strip" --strip-unneeded "$SO"
+          "$TC/llvm-nm" -D --defined-only "$SO"
+          test "$("$TC/llvm-nm" -D --defined-only "$SO" | grep -c Java_at_qeyvacy_app_voice_TinyAsr_)" = 6
+          "$TC/llvm-readelf" -d "$SO" | grep NEEDED
+          ls -la "$SO"
+
       - name: Gradle einrichten
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.4
 

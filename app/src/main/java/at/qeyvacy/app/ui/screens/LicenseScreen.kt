@@ -60,6 +60,7 @@ fun LicenseScreen(onBack: () -> Unit) {
                     "Tastatur-Wörterbücher (AOSP, über OpenBoard)" to "Apache 2.0",
                     "Worthäufigkeiten (FrequencyWords, Hermit Dave)" to "CC BY-SA 4.0",
                     "Google Sans (Schrift der Tastatur-Vorschläge)" to "SIL OFL 1.1",
+                    "TinyASR (kleine Spracherkennung, Telegram)" to "Apache 2.0",
                     "emojibase-data (Emoji-Liste)" to "MIT",
                     "Schrift Inter" to "SIL Open Font License 1.1"
                 ).forEach { (name, lic) ->

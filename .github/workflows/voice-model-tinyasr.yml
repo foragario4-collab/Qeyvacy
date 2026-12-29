@@ -1,0 +1,39 @@
+name: Sprachmodell TinyASR veröffentlichen
+
+# Kleines Modell mit Live-Text (Deutsch). Eigenes Release, nicht „latest“ – das App-Update wird davon nicht berührt.
+on:
+  push:
+    branches: [ main ]
+    paths: [ '.github/workflows/voice-model-tinyasr.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Modell laden und prüfen
+        run: |
+          set -euo pipefail
+          mkdir out && cd out
+          B=https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models
+          for f in fr-de.tzf silero_vad.onnx; do curl -fsSL "$B/$f.gz" | gunzip > $f; done
+          printf '%s\n' \
+            "18d414e8063fc51930fde88790432d1072043f8a23962c494371471d3cdbb4dc  fr-de.tzf" \
+            "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31  silero_vad.onnx" > ../sums.txt
+          sha256sum -c ../sums.txt
+
+      - name: Als Release ablegen
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: voice-tinyasr-de
+          name: Sprachmodell TinyASR (Deutsch, klein)
+          body: |
+            Kleines Sprachmodell mit Live-Text für die Spracheingabe (Deutsch).
+            Telegram TinyASR, Modell fr-de (Apache 2.0, https://github.com/dkaraush/tinyasr), dazu Silero VAD (MIT).
+            Dieses Release ist keine App-Version.
+          files: out/*
+          make_latest: false

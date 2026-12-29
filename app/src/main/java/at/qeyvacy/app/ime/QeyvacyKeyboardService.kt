@@ -860,31 +860,48 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         commitComposing(autocorrect = false, trailing = "")
         hideFreshClip()
         val lang = at.qeyvacy.app.voice.VoiceModel.language(this)
-        state.voiceLangName = if (lang == "auto") "" else at.qeyvacy.app.voice.VoiceModel.LANGUAGES[lang].orEmpty()
+        state.voiceLangName = if (lang == "auto") "" else if (lang == at.qeyvacy.app.voice.VoiceModel.TINY_DE) "TinyASR" else at.qeyvacy.app.voice.VoiceModel.LANGUAGES[lang].orEmpty()
         voiceReleaseJob?.cancel()
         voiceMsgJob?.cancel()
         state.voiceMsg = null
-        val rec = at.qeyvacy.app.voice.VoiceRecorder { lvl -> mainExecutor.execute { state.voiceLevel = lvl } }
+        state.voiceLive = ""
+        // TinyASR hört schon während des Sprechens mit und zeigt den Text live in der Leiste
+        val live = if (lang == at.qeyvacy.app.voice.VoiceModel.TINY_DE) {
+            at.qeyvacy.app.voice.TinyEngine.start(this) { t ->
+                mainExecutor.execute { if (state.voice != 0 && !voiceCancelled) state.voiceLive = t }
+            }
+        } else null
+        val rec = at.qeyvacy.app.voice.VoiceRecorder(onSamples = live?.let { l -> { pcm -> l.feed(pcm) } }) { lvl ->
+            mainExecutor.execute { state.voiceLevel = lvl }
+        }
         recorder = rec
         state.voice = 2
         voiceCancelled = false
         val voicePackage = currentInputEditorInfo?.packageName
         voiceJob = scope.launch {
             // Modell lädt parallel zur Aufnahme – man kann sofort sprechen
-            val loading = async(Dispatchers.Default) { at.qeyvacy.app.voice.SpeechEngine.load(this@QeyvacyKeyboardService) }
+            val loading = async(Dispatchers.Default) {
+                if (live != null) {
+                    at.qeyvacy.app.voice.SpeechEngine.releaseLarge()
+                    true
+                } else at.qeyvacy.app.voice.SpeechEngine.load(this@QeyvacyKeyboardService)
+            }
             val samples = withContext(Dispatchers.IO) { rec.record() }
             recorder = null
             state.voiceLevel = 0f
             if (samples == null || voiceCancelled) {
                 samples?.fill(0f)
+                live?.cancel()
                 state.voice = 0
+                state.voiceLive = ""
                 loading.await()
                 scheduleVoiceRelease()
                 return@launch
             }
             state.voice = 3
             val text = try {
-                if (loading.await()) withContext(Dispatchers.Default) { at.qeyvacy.app.voice.SpeechEngine.transcribe(samples) }
+                if (live != null) withContext(Dispatchers.IO) { live.finish() }
+                else if (loading.await()) withContext(Dispatchers.Default) { at.qeyvacy.app.voice.SpeechEngine.transcribe(samples) }
                 else null
             } catch (_: Throwable) {
                 null
@@ -892,6 +909,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
                 samples.fill(0f)
             }
             state.voice = 0
+            state.voiceLive = ""
             when {
                 // Inzwischen anderes Feld, andere App oder Passwortfeld: Text verwerfen
                 voiceCancelled || currentInputEditorInfo?.packageName != voicePackage || state.kind == FieldKind.PASSWORD -> Unit

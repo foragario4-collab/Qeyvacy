@@ -33,6 +33,8 @@ object SpeechEngine {
     fun load(context: Context): Boolean = synchronized(lock) {
         val lang = VoiceModel.language(context)
         val spec = VoiceModel.specFor(lang)
+        if (lang == VoiceModel.TINY_DE) return false // läuft über TinyEngine
+        TinyEngine.release()
         if (recognizer != null && loadedKey == lang) return true
         recognizer?.release()
         recognizer = null
@@ -98,7 +100,13 @@ object SpeechEngine {
     }
 
     /** Gibt den Speicher wieder frei. */
-    fun release() = synchronized(lock) {
+    fun release() {
+        TinyEngine.release()
+        releaseLarge()
+    }
+
+    /** Nur die großen Modelle freigeben. */
+    fun releaseLarge() = synchronized(lock) {
         recognizer?.release()
         recognizer = null
         loadedKey = null

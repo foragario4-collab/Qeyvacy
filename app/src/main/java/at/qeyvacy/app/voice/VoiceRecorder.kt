@@ -14,6 +14,8 @@ import android.media.MediaRecorder
 import kotlin.math.sqrt
 
 class VoiceRecorder(
+    /** Bekommt jedes aufgenommene Stück sofort (für Live-Text) */
+    private val onSamples: ((FloatArray) -> Unit)? = null,
     private val onLevel: (Float) -> Unit
 ) {
     @Volatile
@@ -59,6 +61,7 @@ class VoiceRecorder(
                     if (len < out.size) out[len++] = f
                     sum += (f * f).toDouble()
                 }
+                onSamples?.invoke(FloatArray(n) { chunk[it] / 32768f })
                 val rms = sqrt(sum / n).toFloat()
                 val ms = n * 1000 / rate
                 totalMs += ms

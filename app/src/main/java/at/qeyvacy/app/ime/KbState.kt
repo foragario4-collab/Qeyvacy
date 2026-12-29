@@ -60,6 +60,8 @@ class KbState {
     /** Spracheingabe: 0 aus, 1 Modell lädt, 2 hört zu, 3 erkennt */
     var voice by mutableIntStateOf(0)
     var voiceLevel by mutableFloatStateOf(0f)
+    /** Live-Text während des Sprechens (nur TinyASR) */
+    var voiceLive by mutableStateOf("")
     var voiceMsg by mutableStateOf<String?>(null)
     var micKey by mutableStateOf(true)
     /** Feste Sprache der Spracheingabe zur Anzeige, leer = automatisch */

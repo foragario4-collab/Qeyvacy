@@ -161,9 +161,19 @@ object VoiceModel {
         )
     )
 
+    /** Klein und mit Live-Text, zum Testen (Telegram TinyASR, Apache 2.0). Läuft über [TinyEngine]. */
+    const val TINY_DE = "de-tiny"
+    val TINY = VoiceSpec(
+        "tinyasr-de", "voice-tinyasr-de", listOf(
+            VoiceSpec.Part("fr-de.tzf", 37_013_290L, "18d414e8063fc51930fde88790432d1072043f8a23962c494371471d3cdbb4dc"),
+            VoiceSpec.Part("silero_vad.onnx", 2_204_103L, "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"),
+        )
+    )
+
     /** Auswahl in den Einstellungen: Code → Anzeige. „auto“ = alle Sprachen. */
     val LANGUAGES = linkedMapOf(
         "de" to "Deutsch",
+        TINY_DE to "Deutsch – TinyASR (Test)",
         "en" to "Englisch",
         "es" to "Spanisch",
         "fr" to "Französisch",
@@ -176,6 +186,7 @@ object VoiceModel {
     fun specFor(lang: String): VoiceSpec = when (lang) {
         "auto" -> PARAKEET
         "de" -> PRIMELINE
+        TINY_DE -> TINY
         else -> CANARY
     }
 

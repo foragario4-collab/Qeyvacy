@@ -477,7 +477,7 @@ fun SettingsScreen(activity: FragmentActivity, onBack: () -> Unit, onLicense: ()
             }
 
             GText(
-                "Mit fester Sprache schreibt die Spracheingabe immer in dieser Sprache. „Automatisch“ erkennt 25 Sprachen selbst. Erkannt wird nur auf diesem Handy – Audio wird nie gespeichert oder gesendet. In Passwortfeldern gibt es kein Mikrofon.",
+                "Mit fester Sprache schreibt die Spracheingabe immer in dieser Sprache. „Automatisch“ erkennt 25 Sprachen selbst. „TinyASR“ ist klein und zeigt den Text schon beim Sprechen, macht aber etwas mehr Fehler. Erkannt wird nur auf diesem Handy – Audio wird nie gespeichert oder gesendet. In Passwortfeldern gibt es kein Mikrofon.",
                 size = 13.sp,
                 color = Glass.Tertiary,
                 lineHeight = 18.sp,
