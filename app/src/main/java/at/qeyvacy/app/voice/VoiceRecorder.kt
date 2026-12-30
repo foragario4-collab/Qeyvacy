@@ -21,6 +21,14 @@ class VoiceRecorder(
     @Volatile
     private var stopRequested = false
 
+    @Volatile
+    private var heard = false
+
+    /** Die Erkennung hat gerade etwas verstanden, auch wenn es sehr leise war. */
+    fun heard() {
+        heard = true
+    }
+
     fun stop() {
         stopRequested = true
     }
@@ -67,8 +75,9 @@ class VoiceRecorder(
                 totalMs += ms
                 // Grundrauschen langsam mitlernen, solange nicht gesprochen wird
                 if (rms < noise * 2.5f) noise = noise * 0.95f + rms * 0.05f
-                val speaking = rms > maxOf(0.012f, noise * 3f)
+                val speaking = heard || rms > maxOf(0.012f, noise * 3f)
                 onLevel(((rms - noise) / 0.08f).coerceIn(0f, 1f))
+                heard = false
                 if (speaking) {
                     spoke = true
                     silentMs = 0

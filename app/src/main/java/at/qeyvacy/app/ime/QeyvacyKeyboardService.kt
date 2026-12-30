@@ -165,6 +165,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         }
         captureJob?.cancel()
+        keepSpoken()
         fieldNo++
         resetWord()
         prevWord = null
@@ -371,6 +372,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** Ein Zeichen (oder Emoji) von der Tastatur. */
     override fun type(s: String) {
+        keepSpoken()
         val ic = currentInputConnection ?: return
         hideFreshClip()
         lastCorrection = null
@@ -407,6 +409,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     private var autoSpaced = false
 
     override fun space() {
+        keepSpoken()
         val ic = currentInputConnection ?: return
         hideFreshClip()
         if (composing.isNotEmpty()) {
@@ -431,6 +434,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun backspace() {
+        keepSpoken()
         val ic = currentInputConnection ?: return
         val corr = lastCorrection
         lastCorrection = null
@@ -494,6 +498,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun action() {
+        keepSpoken()
         val ic = currentInputConnection ?: return
         commitComposing(autocorrect = false, trailing = "")
         lastCorrection = null
@@ -508,12 +513,14 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** Leertaste gehalten: aktuelles Wort abschließen, dann Cursor bewegen. */
     override fun startTrackpad() {
+        keepSpoken()
         commitComposing(autocorrect = false, trailing = "")
         lastCorrection = null
         state.words = emptyList()
     }
 
     override fun moveCursor(dx: Int, dy: Int) {
+        keepSpoken()
         val code = when {
             dx > 0 -> KeyEvent.KEYCODE_DPAD_RIGHT
             dx < 0 -> KeyEvent.KEYCODE_DPAD_LEFT
@@ -525,6 +532,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** Vorschlag aus der Leiste gewählt. */
     override fun pick(word: BarWord) {
+        keepSpoken()
         val ic = currentInputConnection ?: return
         lastCorrection = null
         if (composing.isNotEmpty()) {
@@ -553,6 +561,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** Gewischtes Wort einsetzen. */
     override fun swiped(candidates: List<String>) {
+        keepSpoken()
         val ic = currentInputConnection ?: return
         hideFreshClip()
         if (candidates.isEmpty()) return
@@ -662,6 +671,13 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         captureTypedSoon()
+        if (spokenShown.isNotEmpty()) {
+            val atEnd = newSelStart == newSelEnd && (
+                (candidatesStart >= 0 && newSelStart == candidatesEnd) ||
+                    currentInputConnection?.getTextBeforeCursor(spokenShown.length, 0)?.toString() == spokenShown
+                )
+            if (!atEnd) keepSpoken()
+        }
         if (composing.isNotEmpty()) {
             val consistent = if (candidatesStart >= 0) {
                 newSelStart == newSelEnd && newSelStart == candidatesEnd
@@ -861,14 +877,15 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         hideFreshClip()
         val lang = at.qeyvacy.app.voice.VoiceModel.language(this)
         state.voiceLangName = if (lang == "auto") "" else if (lang == at.qeyvacy.app.voice.VoiceModel.TINY_DE) "TinyASR" else at.qeyvacy.app.voice.VoiceModel.LANGUAGES[lang].orEmpty()
+        val voicePackage = currentInputEditorInfo?.packageName
         voiceReleaseJob?.cancel()
         voiceMsgJob?.cancel()
         state.voiceMsg = null
-        state.voiceLive = ""
-        // TinyASR hört schon während des Sprechens mit und zeigt den Text live in der Leiste
+        spokenShown = ""
+        // TinyASR hört schon während des Sprechens mit: der Text erscheint gleich im Feld
         val live = if (lang == at.qeyvacy.app.voice.VoiceModel.TINY_DE) {
             at.qeyvacy.app.voice.TinyEngine.start(this) { t ->
-                mainExecutor.execute { if (state.voice != 0 && !voiceCancelled) state.voiceLive = t }
+                mainExecutor.execute { showSpoken(t, voicePackage) }
             }
         } else null
         val rec = at.qeyvacy.app.voice.VoiceRecorder(onSamples = live?.let { l -> { pcm -> l.feed(pcm) } }) { lvl ->
@@ -877,7 +894,6 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
         recorder = rec
         state.voice = 2
         voiceCancelled = false
-        val voicePackage = currentInputEditorInfo?.packageName
         voiceJob = scope.launch {
             // Modell lädt parallel zur Aufnahme – man kann sofort sprechen
             val loading = async(Dispatchers.Default) {
@@ -889,11 +905,10 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             val samples = withContext(Dispatchers.IO) { rec.record() }
             recorder = null
             state.voiceLevel = 0f
-            if (samples == null || voiceCancelled) {
+            if ((samples == null && spokenShown.isEmpty()) || voiceCancelled) {
                 samples?.fill(0f)
                 live?.cancel()
                 state.voice = 0
-                state.voiceLive = ""
                 loading.await()
                 scheduleVoiceRelease()
                 return@launch
@@ -901,18 +916,19 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
             state.voice = 3
             val text = try {
                 if (live != null) withContext(Dispatchers.IO) { live.finish() }
-                else if (loading.await()) withContext(Dispatchers.Default) { at.qeyvacy.app.voice.SpeechEngine.transcribe(samples) }
+                else if (loading.await()) withContext(Dispatchers.Default) { samples?.let { at.qeyvacy.app.voice.SpeechEngine.transcribe(it) } }
                 else null
             } catch (_: Throwable) {
                 null
             } finally {
-                samples.fill(0f)
+                samples?.fill(0f)
             }
             state.voice = 0
-            state.voiceLive = ""
             when {
                 // Inzwischen anderes Feld, andere App oder Passwortfeld: Text verwerfen
                 voiceCancelled || currentInputEditorInfo?.packageName != voicePackage || state.kind == FieldKind.PASSWORD -> Unit
+                // Schon im Feld: endgültige Fassung an dieselbe Stelle setzen
+                spokenShown.isNotEmpty() -> finishSpoken(text)
                 text == null -> voiceMessage("Sprachmodell konnte nicht geladen werden")
                 text.isBlank() -> voiceMessage("Nichts verstanden – nochmal versuchen")
                 else -> insertSpoken(text)
@@ -923,7 +939,49 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     private var voiceCancelled = false
 
+    /** Was gerade live im Feld steht (samt Leerzeichen davor); leer = nichts. */
+    private var spokenShown = ""
+    private var spokenPrefix = ""
+
+    /** Zwischenstand ins Feld schreiben. Er bleibt „in Bearbeitung“ und wird laufend ersetzt. */
+    private fun showSpoken(text: String, pkg: String?) {
+        if (state.voice == 0 || voiceCancelled || text.isBlank()) return
+        if (currentInputEditorInfo?.packageName != pkg || state.kind == FieldKind.PASSWORD) return
+        val ic = currentInputConnection ?: return
+        recorder?.heard()
+        if (spokenShown.isEmpty()) {
+            commitComposing(autocorrect = false, trailing = "")
+            lastCorrection = null
+            val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+            spokenPrefix = if (before.isNotEmpty() && !before[0].isWhitespace()) " " else ""
+        }
+        spokenShown = spokenPrefix + text
+        ic.setComposingText(spokenShown, 1)
+    }
+
+    /** Aufnahme fertig: Zwischenstand durch den endgültigen Text ersetzen. */
+    private fun finishSpoken(text: String?) {
+        val ic = currentInputConnection
+        val final = if (text.isNullOrBlank()) spokenShown else spokenPrefix + text
+        spokenShown = ""
+        if (ic == null) return
+        val after = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+        ic.commitText(if (after.isEmpty() || !after[0].isWhitespace()) "$final " else final, 1)
+        prevWord = null
+        updateShift()
+        refreshSuggestions()
+    }
+
+    /** Man tippt weiter oder setzt den Cursor um: Text so stehen lassen, wie er da steht, Aufnahme beenden. */
+    private fun keepSpoken() {
+        if (spokenShown.isEmpty()) return
+        cancelVoice()
+        currentInputConnection?.finishComposingText()
+        prevWord = null
+    }
+
     private fun cancelVoice() {
+        spokenShown = ""
         voiceCancelled = true
         recorder?.stop()
     }
@@ -993,6 +1051,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun pasteClip(c: Clip) {
+        keepSpoken()
         hideFreshClip()
         commitComposing(autocorrect = false, trailing = "")
         lastCorrection = null
@@ -1022,6 +1081,7 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** Kontoauswahl öffnen (Fingerabdruck in einem kleinen Glas-Fenster). */
     override fun openAccountPicker() {
+        keepSpoken()
         val pkg = currentInputEditorInfo?.packageName ?: return
         if (pkg == packageName || deviceLocked()) return
         commitComposing(autocorrect = false, trailing = "")
@@ -1190,18 +1250,21 @@ class QeyvacyKeyboardService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun insertUsername() {
+        keepSpoken()
         val c = usableCredential() ?: return
         commitComposing(false, "")
         currentInputConnection?.commitText(c.username, 1)
     }
 
     override fun insertPassword() {
+        keepSpoken()
         val c = usableCredential() ?: return
         commitComposing(false, "")
         currentInputConnection?.commitText(String(c.password), 1)
     }
 
     override fun insertOtp() {
+        keepSpoken()
         val c = usableCredential() ?: return
         val otp = at.qeyvacy.app.core.Vault.otpElement(c.entryId) ?: return
         commitComposing(false, "")
